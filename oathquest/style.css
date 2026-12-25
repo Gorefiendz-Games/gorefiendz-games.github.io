@@ -62,3 +62,4 @@ img,canvas{image-rendering:pixelated;display:block;-webkit-user-drag:none}
 .pad[hidden]{display:none}
 #corner{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;align-items:flex-end;gap:7px;pointer-events:none}#corner .sps{display:flex;gap:6px}#h_heal{display:grid;gap:5px;direction:rtl}#h_heal .pad{position:relative;width:54px;height:54px;pointer-events:auto}
 .card{position:relative}.card .tr{position:absolute;top:4px;right:5px;font:400 14px/14px var(--px);color:#a0c25e}
+.job{position:relative}.jx{position:absolute;top:0;right:0;width:36px;height:30px;padding:0;border:0;background:none;display:flex;align-items:flex-start;justify-content:flex-end}.jx span{display:block;width:20px;height:20px;margin:3px;background:#8c2a3a;border:2px solid #0f0c1a;color:#fff;font:400 17px/12px var(--px);text-align:center}

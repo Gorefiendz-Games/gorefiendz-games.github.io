@@ -30,7 +30,7 @@ const tut = {
   hide() { this.el.hidden = this.ringEl.hidden = this.arrow.hidden = true; this.shown = ''; },
   finish() {
     const first = !S.tutDone; this.stop(); if (first) { S.tutDone = true; for (const [id, n] of [['bar0', 2], ['potion', 3]]) { const l = addTo('bag', id, n); if (l) addTo('bank', id, l); } }
-    ui.modal = `<h2>You're ready!</h2>${first ? `<div style="display:flex;gap:14px;align-items:center;justify-content:center">${icon(item('bar0'))}<b>+2 copper bars</b>${icon(item('potion'))}<b>+3 potions</b></div><p>That's enough for your first copper sword. It's already picked out for you, so just tap <b>Make</b>.</p>` : '<p>You know the basics.</p>'}<p class="sub">After that, help Bram in Greenwood. When you're hurt, tap your food in the corner. A ! on a building means something is waiting for you there.</p>${btn("Let's go", 'close')}`;
+    ui.modal = `<h2>You're ready!</h2>${first ? `<div style="display:flex;gap:14px;align-items:center;justify-content:center">${icon(item('bar0'))}<b>+2 copper bars</b>${icon(item('potion'))}<b>+3 potions</b></div><p>That's enough for your first copper sword. It's already picked out for you, so just tap <b>1</b>.</p>` : '<p>You know the basics.</p>'}<p class="sub">After that, help Bram in Greenwood. When you're hurt, tap your food in the corner. A ! on a building means something is waiting for you there.</p>${btn("Let's go", 'close')}`;
     ui.v.tab = 'smith'; ui.v.metal = 0; ui.v.piece = 'Weapon'; ui.render(); save();
   },
   // several times a second: is this step done, what does the line say, and what should the arrow point at?

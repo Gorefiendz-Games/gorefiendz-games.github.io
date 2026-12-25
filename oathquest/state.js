@@ -22,7 +22,7 @@ let beat = Date.now(); // the last moment the game was open
 const FORGE_WHEN_CLOSED = false; // a paid feature could turn this on later
 function pauseForge(ms) {
   if (FORGE_WHEN_CLOSED || !S || ms <= 0) return;
-  S.smelt.concat(S.cook).forEach((j) => { if (j) j.start += ms; }); S.smith.forEach((j) => { if (j) j.end += ms; });
+  S.smelt.concat(S.smith, S.cook).forEach((j) => { if (j) j.start += ms; });
 }
 function heartbeat() { if (document.hidden) return; const t = now(), gap = t - beat; if (gap > 4000) pauseForge(gap); beat = t; }
 
@@ -40,6 +40,7 @@ function load() {
     const d = JSON.parse(raw), f = freshState(d.sex || 'm');
     S = Object.assign(f, d, { stat: Object.assign(f.stat, d.stat), sk: Object.assign(f.sk, d.sk), b: Object.assign(f.b, d.b) });
     S.smelt = S.smelt.map((j) => (j && !j.each ? { m: j.m, n: j.n, all: j.n, each: Math.max(1, j.total / j.n), start: j.end - j.total * 1000 } : j)); // saves from the first version
+    S.smith = S.smith.map((j) => (j && !j.each ? { m: j.m, slot: j.slot, n: 1, all: 1, each: Math.max(1, j.total), start: j.end - j.total * 1000 } : j)); // from when the anvil made one piece at a time
     beat = now(); pauseForge(beat - S.t);
     return true;
   } catch (e) { return false; }
@@ -195,18 +196,19 @@ function startSmelt(m, n) {
   const i = freeSlot('smelt'); if (metalWhy(m) || i < 0 || n < 1 || !canPay(smeltNeed(m), n)) return false;
   smeltNeed(m).forEach(([id, c]) => take(id, c * n)); S.smelt[i] = { m, n, all: n, each: smeltSecs(m), start: now() }; return true;
 }
-function startSmith(m, slot) {
-  const i = freeSlot('smith'); if (metalWhy(m) || i < 0 || !canPay(smithNeed(m, slot))) return false;
-  smithNeed(m, slot).forEach(([id, c]) => take(id, c)); const s = smithSecs(m, slot); S.smith[i] = { m, slot, total: s, end: now() + s * 1000 }; return true;
+const maxSmith = (m, slot) => Math.min(slot === 'Bag' ? 1 : MAX_BATCH, ...smithNeed(m, slot).map(([id, c]) => Math.floor(count(id) / c)));
+function startSmith(m, slot, n = 1) {
+  const i = freeSlot('smith'); if (metalWhy(m) || i < 0 || n < 1 || n > maxSmith(m, slot)) return false;
+  smithNeed(m, slot).forEach(([id, c]) => take(id, c * n)); S.smith[i] = { m, slot, n, all: n, each: smithSecs(m, slot), start: now() }; return true;
 }
 const jobName = (j) => j.slot ? (j.slot === 'Bag' ? BAG_SIZES[j.m] + '-slot bag' : METALS[j.m] + ' ' + GEAR[j.slot][0]) : METALS[j.m] + ' bars';
-// A batch finishes one bar at a time. j.n = bars still in the smelter, j.start = when the next one began
+// A batch finishes one bar or one piece of gear at a time. j.n = how many are still in there, j.start = when the next one began
 const doneBars = (j) => clamp(Math.floor((now() - j.start) / (j.each * 1000)), 0, j.n);
 const nextBar = (j) => j.start + (doneBars(j) + 1) * j.each * 1000;
-const readyCount = () => S.smelt.reduce((a, j) => a + (j ? doneBars(j) : 0), 0) + S.smith.filter((j) => j && j.end <= now()).length;
+const readyCount = () => S.smelt.concat(S.smith).reduce((a, j) => a + (j ? doneBars(j) : 0), 0);
 function collect(kind, i) {
   if (kind === 'cook') return takeFood(i);
-  const j = S[kind][i]; if (!j || (kind === 'smelt' ? doneBars(j) < 1 : j.end > now())) return '';
+  const j = S[kind][i]; if (!j || doneBars(j) < 1) return '';
   const g = Math.floor(j.m / 2) + 1;
   if (kind === 'smelt') {
     const d = doneBars(j), left = addTo('bag', 'bar' + j.m, d), got = d - left; if (!got) return 'Bag is full. Make some room first.';
@@ -214,8 +216,9 @@ function collect(kind, i) {
     return left ? 'Bag is full. ' + left + ' finished bars are still here.' : '+' + got + ' ' + METALS[j.m] + (got > 1 ? ' bars' : ' bar');
   }
   if (j.slot === 'Bag') { S.bagSize = Math.max(S.bagSize, BAG_SIZES[j.m]); S.smith[i] = null; gainXp('smith', 60 * g); return 'Your bag now has ' + S.bagSize + ' slots'; }
-  const id = j.slot + ':' + j.m; if (addTo('bag', id, 1)) return 'Bag is full. Make some room first.';
-  gainXp('smith', GEAR[j.slot][3] * g * 12 * (1 + j.m * 0.5)); if (!S.stat.made.includes(id)) S.stat.made.push(id); S.smith[i] = null; return item(id).name + ' in your bag';
+  const id = j.slot + ':' + j.m, d = doneBars(j), left = addTo('bag', id, d), got = d - left; if (!got) return 'Bag is full. Make some room first.';
+  gainXp('smith', got * GEAR[j.slot][3] * g * 12 * (1 + j.m * 0.5)); if (!S.stat.made.includes(id)) S.stat.made.push(id); j.n -= got; j.start += got * j.each * 1000; if (j.n < 1) S.smith[i] = null;
+  return left ? 'Bag is full. ' + left + ' finished ' + (left > 1 ? 'pieces are' : 'piece is') + ' still here.' : (got > 1 ? got + ' x ' : '') + item(id).name + ' in your bag';
 }
 const jobsReady = () => readyCount() > 0;
 
@@ -278,6 +281,19 @@ function fillChest(t, lv) { // [[item, amount]...], gold always first. A gold ch
 function emptyChest(o) {
   if (!o.open) { o.open = true; S.stat.chests++; if (o.t === 3) S.stat.goldChests++; }
   o.items = o.items.filter((q) => { if (q[0] === 'gold') { S.gold += q[1]; return false; } q[1] = addTo('bag', q[0], q[1]); return q[1] > 0; }); o.done = !o.items.length; return o.done;
+}
+// ---------- Cancelling a job ----------
+// What comes back: everything for the pieces that are not finished yet. A log that is already burning under food is gone
+function jobRefund(kind, j) {
+  const n = j.n - doneBars(j); if (kind === 'cook') return [['raw' + j.m, n], [fuelLog(j.m), Math.floor(n / FOOD_PER_LOG)]].filter((q) => q[1] > 0);
+  return (kind === 'smelt' ? smeltNeed(j.m) : smithNeed(j.m, j.slot)).map(([id, c]) => [id, c * n]);
+}
+function cancelJob(kind, i) {
+  if (!S[kind][i]) return ''; if (doneBars(S[kind][i])) collect(kind, i); const j = S[kind][i]; if (!j) return 'It was already finished';
+  const back = jobRefund(kind, j), was = JSON.stringify([S.bag, S.bank]); if (doneBars(j) >= j.n) return 'It was already finished';
+  if (back.some(([id, n]) => { const l = addTo('bank', id, n); return l && addTo('bag', id, l); })) { [S.bag, S.bank] = JSON.parse(was); return 'No room for the materials. Free up some space first'; }
+  if (doneBars(j)) { j.n = doneBars(j); j.start = now() - j.n * j.each * 1000 - 1; } else S[kind][i] = null; // finished pieces that did not fit in your bag stay here
+  return 'Cancelled. Materials are in your Bank';
 }
 // Gives out every achievement that has been earned and returns the new ones
 function checkFeats() {
