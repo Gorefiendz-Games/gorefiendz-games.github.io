@@ -1,12 +1,12 @@
 'use strict';
 // ---------- Greenwood: walking, gathering and fighting ----------
-const VW = 844, VH = 390, WW = 5064, WH = 1512, MINX = 36, MAXX = 4985, MINY = 128, MAXY = 1404;
+const VW = 844, VH = 390, WW = 7596, WH = 2016, MINX = 36, MAXX = WW - 79, MINY = 128, MAXY = WH - 108, STARTY = 1003;
 const IMG = {};
-const PONDS = [[1330, 960, 136, 62], [3110, 500, 134, 58], [4300, 1240, 109, 52], [1660, 585, 108, 50], [3440, 950, 125, 56], [860, 525, 92, 44], [2560, 1200, 102, 47]];
-const REGIONS = [[0, 'Entrance'], [1600, 'Middle'], [2750, 'Deep'], [3900, 'Far edge']];
-const GATE = [4850, 720];
+const PONDS = [[1330, 960, 136, 62], [3110, 500, 134, 58], [4300, 1240, 109, 52], [1660, 585, 108, 50], [3440, 950, 125, 56], [860, 525, 92, 44], [2560, 1200, 102, 47]].map(([a, b, c, d]) => [a * BX, b * BY, c * 1.33, d * 1.33]);
+const REGIONS = [[0, 'Entrance'], [1600, 'Middle'], [2750, 'Deep'], [3900, 'Far edge']].map(([a, n]) => [a * BX, n]);
+const GATE = [4850 * BX, 720 * BY];
 // groups of rocks (ore) or oaks (oak) at the ends of the side trails
-const GROUPS = [['ore', 1130, 300], ['oak', 330, 1240], ['oak', 2420, 270], ['ore', 2480, 1330], ['ore', 4090, 250], ['oak', 4740, 1290], ['ore', 4500, 270], ['oak', 1050, 1290], ['ore', 3480, 1340], ['oak', 2900, 1330]];
+const GROUPS = [['ore', 1130, 300], ['oak', 330, 1240], ['oak', 2420, 270], ['ore', 2480, 1330], ['ore', 4090, 250], ['oak', 4740, 1290], ['ore', 4500, 270], ['oak', 1050, 1290], ['ore', 3480, 1340], ['oak', 2900, 1330]].map(([t, a, b]) => [t, a * BX, b * BY]);
 function rng(seed) { let a = seed; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
 function pathDist(x, y) {
   let d = 1e9;
@@ -22,29 +22,44 @@ const Z = {
   build() {
     const r = rng(77), far = (l, x, y, d) => l.every((q) => Math.hypot(q.x - x, (q.y - y) * 1.5) > d);
     this.nodes = []; this.deco = []; this.drops = [];
-    const camp = (x, y, d) => Object.values(NPCS).some((n) => Math.hypot(n.x - x, (n.y - y) * 1.3) < d) || QUESTS.some((q) => q.need.some((n) => n.t === 'find' && n.y !== 1240 && (Math.hypot(n.x - x, (n.y - y) * 1.3) < Math.min(d, 105) * 0.7 || (Math.abs(n.x - x) < 64 && y > n.y && y < n.y + 115))));
+    const camp = (x, y, d) => Object.values(NPCS).some((n) => Math.hypot(n.x - x, (n.y - y) * 1.3) < d) || QUESTS.some((q) => q.need.some((n) => n.t === 'find' && q.id !== 'grove' && (Math.hypot(n.x - x, (n.y - y) * 1.3) < Math.min(d, 105) * 0.7 || (Math.abs(n.x - x) < 64 && y > n.y && y < n.y + 115))));
     const place = (type, x, y) => { const deep = x / WW, lo = 3 + Math.floor(deep * 4), n = lo + Math.floor(r() * 4); this.nodes.push({ type, x, y, kind: type === 'ore' ? 'ore' : 'log', tier: 0, left: n, full: n, back: 0, pic: type === 'ore' ? 'ore' + (1 + Math.floor(r() * 2)) : 'oak' + (1 + Math.floor(r() * 3)), r: type === 'ore' ? 25 : 12, shake: 0 }); };
-    place('oak', 300, 640); place('oak', 440, 860); place('ore', 560, 690); place('oak', 220, 880); place('ore', 610, 930);
+    const B = NPCS.bram; place('oak', 300, STARTY - 112); place('oak', 470, STARTY + 108); place('ore', B.x + 105, B.y - 10); place('oak', 220, STARTY + 128); place('ore', B.x + 130, B.y + 120); place('oak', B.x - 190, B.y - 120);
     for (const [type, gx, gy] of GROUPS) for (let i = 0; i < 6; i++) { const x = gx + (i % 3 - 1) * 104 + r() * 24 - 12, y = gy + (i < 3 ? -36 : 38) + r() * 16 - 8; if (pathDist(x, y) > 40 && !inPond(x, y, 34)) place(type, x, y); }
     let tries = 0;
-    while (this.nodes.length < 215 && tries++ < 12000) {
-      const x = 380 + r() * 4400, y = 165 + r() * 1215, type = r() < 0.42 ? 'ore' : 'oak';
+    while (this.nodes.length < 430 && tries++ < 24000) {
+      const x = 380 + r() * (WW - 660), y = 165 + r() * (WH - 297), type = r() < 0.42 ? 'ore' : 'oak';
       if (camp(x, y, 105) || pathDist(x, y) < 52 || inPond(x, y, 34) || !far(this.nodes, x, y, 92) || Math.hypot(x - GATE[0], y - GATE[1]) < 150) continue;
       place(type, x, y);
     }
     const dec = (pic, x, y, rad = 0) => this.deco.push({ pic, x, y, r: rad });
     for (let x = -20; x < WW; x += 46 + r() * 20) { const d = x / WW + r() * 0.35 > 0.45; dec(d ? 'dark' + (1 + Math.floor(r() * 2)) : 'oak' + (1 + Math.floor(r() * 3)), x, 78 + r() * 34); dec(d ? 'dark2' : 'oak3', x + 20, 40 + r() * 24); }
     for (let x = -20; x < WW; x += 50 + r() * 22) { const d = x / WW + r() * 0.35 > 0.45; dec(d ? 'dark' + (1 + Math.floor(r() * 2)) : 'oak' + (1 + Math.floor(r() * 3)), x, WH - 30 + r() * 26); dec(d ? 'dark2' : 'oak3', x + 24, WH + 24 + r() * 20); }
-    for (let y = 130; y < WH - 20; y += 46) { if (y < 710 || y > 830) dec('oak3', -14 + r() * 24, y); dec('dark2', 5036 + r() * 24, y); }
-    for (let i = 0; i < 250; i++) { const x = 120 + r() * 4800, y = 145 + r() * 1245; if (camp(x, y, 100) || pathDist(x, y) < 34 || inPond(x, y, 16) || !far(this.nodes, x, y, 40)) continue; const q = r(); dec(q < 0.5 ? (x > 2400 ? 'bush2' : 'bush1') : q < 0.72 ? 'shroom' : 'boulder', x, y, q >= 0.72 ? 32 : 0); }
+    for (let y = 130; y < WH - 20; y += 46) { if (y < STARTY - 50 || y > STARTY + 74) dec('oak3', -14 + r() * 24, y); dec('dark2', WW - 28 + r() * 24, y); }
+    for (let i = 0; i < 500; i++) { const x = 120 + r() * (WW - 264), y = 145 + r() * (WH - 267); if (camp(x, y, 100) || pathDist(x, y) < 34 || inPond(x, y, 16) || !far(this.nodes, x, y, 40)) continue; const q = r(); dec(q < 0.5 ? (x > 3600 ? 'bush2' : 'bush1') : q < 0.72 ? 'shroom' : 'boulder', x, y, q >= 0.72 ? 32 : 0); }
     this.deco = this.deco.filter((d) => d.pic !== 'boulder' || (far(this.nodes, d.x, d.y, 80) && pathDist(d.x, d.y) > 60));
-    dec(qDone('fence') ? 'fence2' : 'fence', 540, 722, 0); dec('logs', 388, 676, 20); dec('crates', 838, 356, 18); dec('cart', 1290, 1300, 20); if (qDone('cart')) { this.deco.pop(); dec('cart', 968, 346, 20); }
-    dec('sign', 150, 700); dec('sign', 1612, 775); dec('sign', 2762, 790); dec('sign', 3910, 735); dec(qDone('guardian') ? 'gate2' : 'gate', GATE[0], GATE[1], 0); dec('logs', 2076, 338, 20); dec('shroom', 3400, 1128); dec('shroom', 3486, 1166); dec('crates', 3508, 1130, 18); dec('banner', 4646, 672); dec('crates', 4740, 664, 18);
+    // things that belong to somebody stand at the same distance from them, however big the map is
+    const by = (k, pic, dx, dy, rad = 0) => dec(pic, NPCS[k].x + dx, NPCS[k].y + dy, rad);
+    by('bram', qDone('fence') ? 'fence2' : 'fence', 85, 22); by('bram', 'logs', -67, -24, 20); by('tilda', 'crates', -67, 4, 18); if (qDone('cart')) by('tilda', 'cart', 63, -6, 20); else dec('cart', 1290 * BX, 1300 * BY, 20);
+    for (const [x, y] of [[150, 700], [1612, 775], [2762, 790], [3910, 735]]) dec('sign', x * BX, y * BY); dec(qDone('guardian') ? 'gate2' : 'gate', GATE[0], GATE[1], 0); by('wren', 'logs', 66, -18, 20); by('orla', 'shroom', -40, -18); by('orla', 'shroom', 46, 20); by('orla', 'crates', 68, -16, 18); by('aldric', 'banner', -44, -16); by('aldric', 'crates', 50, -24, 18);
     this.mobs = [];
-    const spawn = (k, n, x0, x1, l0, l1) => { for (let i = 0; i < n; i++) { let x, y, t = 0; do { x = x0 + (x1 - x0) * ((i + r()) / n); y = 175 + r() * 1200; } while ((inPond(x, y, 40) || camp(x, y, 210) || !far(this.mobs, x, y, 170)) && t++ < 60); this.mobs.push(this.mob(k, x, y, Math.round(l0 + (l1 - l0) * clamp((x - x0) / (x1 - x0), 0, 1)))); } };
-    spawn('boar', 21, 740, 1580, 2, 6); spawn('wolf', 23, 1660, 2720, 7, 12); spawn('spider', 23, 2800, 3850, 13, 19); spawn('bear', 16, 3960, 4760, 20, 25);
-    const st = this.mob('stag', 4600, 400, 25); st.rare = true; if (Math.random() > 0.35) { st.st = 'dead'; st.t = 90; } this.mobs.push(st); for (const k in ELITES) this.addElite(k);
+    const spawn = (k, n, x0, x1, l0, l1) => { for (let i = 0; i < n; i++) { let x, y, t = 0; do { x = x0 + (x1 - x0) * ((i + r()) / n); y = 175 + r() * (WH - 312); } while ((inPond(x, y, 40) || camp(x, y, 210) || !far(this.mobs, x, y, 170)) && t++ < 60); this.mobs.push(this.mob(k, x, y, Math.round(l0 + (l1 - l0) * clamp((x - x0) / (x1 - x0), 0, 1)))); } };
+    spawn('boar', 42, 1060, 2370, 2, 6); spawn('wolf', 48, 2470, 4080, 7, 12); spawn('spider', 48, 4180, 5780, 13, 19); spawn('bear', 34, 5920, 7140, 20, 25);
+    const st = this.mob('stag', 4600 * BX, 400 * BY, 25); st.rare = true; if (Math.random() > 0.35) { st.st = 'dead'; st.t = 90; } this.mobs.push(st); for (const k in ELITES) this.addElite(k);
+    this.placeChests();
+    // sorted into strips, so walking only checks what is close by
+    this.strips = Array.from({ length: Math.ceil(WW / 100) + 1 }, () => [[], []]); this.nodes.forEach((n) => this.strips[Math.floor(n.x / 100)][0].push(n)); this.deco.forEach((d) => { if (d.r) this.strips[clamp(Math.floor(d.x / 100), 0, this.strips.length - 1)][1].push(d); });
   },
+  // New chests on every visit: new places, new items. The deeper it lies, the better what is inside
+  placeChests() {
+    this.chests = []; const need = CHESTS_PER_VISIT; let tries = 0;
+    while (this.chests.length < need && tries++ < 4000) {
+      const i = this.chests.length, x = 900 + (WW - 1200) * (i + Math.random()) / need, y = 180 + Math.random() * (WH - 340), clear = (l, d) => l.every((o) => Math.hypot(o.x - x, (o.y - y) * 1.4) > d);
+      if (inPond(x, y, 30) || pathDist(x, y) < 40 || !clear(this.nodes, 62) || !clear(this.deco.filter((d) => d.r), 60) || !clear(Object.values(NPCS), 160) || Math.hypot(x - GATE[0], y - GATE[1]) < 170) continue;
+      const t = rollChest(); this.chests.push({ x, y, t, items: fillChest(t, clamp(Math.round(2 + 23 * (x - 1060) / 6080), 2, 25)), open: false });
+    }
+  },
+  openChest(o) { this.stick = [0, 0]; ui.chest(o); },
   addElite(k) { // a named monster for a quest, there only while that quest needs it
     const e = ELITES[k], q = quest(e.quest); if (!qOn(q.id) || this.mobs.some((m) => m.elite === k)) return; const i = q.need.findIndex((n) => n.k === k); if (needOk(q, i)) return;
     const m = this.mob(e.k, e.x, e.y, e.lv); m.max = m.hp = Math.round(m.max * e.hp); Object.assign(m, { elite: k, title: e.name, size: e.size }); this.mobs.push(m);
@@ -53,9 +68,9 @@ const Z = {
 
   enter() {
     this.build(); S.place = 'zone'; S.stat.trips++; S.hp = clamp(S.hp, 1, maxHp());
-    this.p = { x: 90, y: 752, dir: 's', face: 1, anim: 0, moving: false, act: null, inv: 0, hurt: 0, tonic: 0, stance: 0, thorns: 0, rally: 0, blood: 0, cds: [0, 0], potCd: 0, regen: 0 };
-    this.fx = []; this.stick = [0, 0]; this.keys = {}; this.region = ''; this.champion = true; this.time = 0;
-    this.cam = [0, clamp(752 - VH / 2, 0, WH - VH)]; this.on = true; this.last = performance.now(); cancelAnimationFrame(this.raf);
+    this.p = { x: 90, y: STARTY, dir: 's', face: 1, anim: 0, moving: false, act: null, inv: 0, hurt: 0, tonic: 0, stance: 0, thorns: 0, rally: 0, blood: 0, cds: [0, 0], potCd: 0, war: 0, regen: 0 };
+    this.fx = []; this.stick = [0, 0]; this.keys = {}; this.region = ''; this.nearR = null; this.warnT = 0; this.champion = true; this.time = 0;
+    this.cam = [0, clamp(STARTY - VH / 2, 0, WH - VH)]; this.on = true; this.last = performance.now(); cancelAnimationFrame(this.raf);
     const loop = (t) => { if (!this.on) return; const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t; this.step(dt); this.draw(); this.raf = requestAnimationFrame(loop); };
     this.raf = requestAnimationFrame(loop);
   },
@@ -64,8 +79,9 @@ const Z = {
   say(text, color = '#fff6dc', x = this.p.x, y = this.p.y - 62, big = false) { this.fx.push({ text, color, x, y, t: 0, life: big ? 1.5 : 1.05, big }); },
   solid(x, y, me) {
     if (inPond(x, y, 6)) return true;
-    for (const n of this.nodes) if ((n.left > 0 || n.kind === 'ore') && Math.abs(n.x - x) < 44 && Math.hypot(n.x - x, (n.y - y) * 1.7) < n.r + me) return true;
-    for (const d of this.deco) if (d.r && Math.abs(d.x - x) < 60 && Math.hypot(d.x - x, (d.y - y) * 1.7) < d.r + me) return true;
+    const c = clamp(Math.floor(x / 100), 0, this.strips.length - 1), near = [this.strips[c - 1], this.strips[c], this.strips[c + 1]].filter(Boolean);
+    for (const [l] of near) for (const n of l) if ((n.left > 0 || n.kind === 'ore') && Math.abs(n.x - x) < 44 && Math.hypot(n.x - x, (n.y - y) * 1.7) < n.r + me) return true;
+    for (const [, l] of near) for (const d of l) if (Math.abs(d.x - x) < 60 && Math.hypot(d.x - x, (d.y - y) * 1.7) < d.r + me) return true;
     for (const k in NPCS) if (Math.hypot(NPCS[k].x - x, (NPCS[k].y - y) * 1.7) < 12 + me) return true;
     if (Math.abs(x - GATE[0]) < 54 + me && y > GATE[1] - 40 && y < GATE[1] + 26) return true;
     return false;
@@ -110,10 +126,12 @@ const Z = {
     const box = (o, pic) => { const b = PROPS[pic]; return Math.abs(x - o.x) < Math.max(24, b[2] * 0.42) && y > o.y - b[5] + 4 && y < o.y + 14; };
     const n = best(this.nodes.filter((q) => box(q, q.left > 0 ? q.pic : q.kind === 'ore' ? 'dead1' : 'stump')));
     if (n) { if (p.act && p.act.n === n) return; if (n.left < 1) return this.say(n.kind === 'ore' ? 'Empty. It fills up again soon' : 'Cut down. It grows back soon', '#ffe8a0', n.x, n.y - 40); const w = gatherWhy(n.kind, n.tier); if (w) return this.say(w, '#ffb090'); return this.goTo('node', n); }
+    const h = this.chests.find((q) => !q.done && Math.abs(x - q.x) < 30 && y > q.y - 48 && y < q.y + 14); if (h) return this.goTo('chest', h);
     const d = best(this.deco.filter((q) => /oak|dark/.test(q.pic) && box(q, q.pic))); if (d) this.say('Too thick to chop', '#d8d0c0', x, y - 10);
   },
   reached(g, x = this.p.x, y = this.p.y, closer = 0) {
     const o = g.o; if (g.k === 'mob') return Math.hypot(o.x - x, (o.y - y) * 1.3) - o.d.r < 46 - closer;
+    if (g.k === 'chest') return Math.hypot(o.x - x, (o.y - y) * 1.3) < 40 - closer;
     return g.k === 'npc' ? Math.hypot(o.x - x, (o.y - y) * 1.3) < 52 - closer : Math.hypot(o.x - x, (o.y - y) * 1.5) - o.r < 24 - closer;
   },
   goTo(k, o, id) {
@@ -140,7 +158,7 @@ const Z = {
   follow(dt) { // returns which way to walk this moment
     const p = this.p, g = p.goal, o = g.o;
     if ((g.k === 'mob' && o.st === 'dead') || (g.k === 'node' && o.left < 1)) { p.goal = null; return [0, 0]; }
-    if (this.reached(g)) { p.goal = null; if (g.k === 'mob') this.fight(o); else if (g.k === 'npc') ui.talk(g.id); else this.gather(o); return [0, 0]; }
+    if (this.reached(g)) { p.goal = null; if (g.k === 'mob') this.fight(o); else if (g.k === 'npc') ui.talk(g.id); else if (g.k === 'chest') this.openChest(o); else this.gather(o); return [0, 0]; }
     g.again += dt; g.stuck += dt;
     if (g.stuck > 0.5) { if (Math.hypot(p.x - g.lx, p.y - g.ly) < 9) { g.again = 9; if (++g.tries > 4) { p.goal = null; this.say("Can't get there", '#ffb090'); return [0, 0]; } } g.stuck = 0; g.lx = p.x; g.ly = p.y; }
     if (!g.path.length || g.again > (g.k === 'mob' ? 0.6 : 8)) { g.again = 0; g.path = this.route(g) || []; if (!g.path.length) { p.goal = null; this.say("Can't get there", '#ffb090'); return [0, 0]; } }
@@ -149,7 +167,10 @@ const Z = {
   },
   // monsters attack on sight until your combat level is 3 above theirs
   angry(m) { return combatLevel(S) < m.lv + SAFE_LEVELS; },
-  notice(m) { return m.d.aggro * clamp(1 + (m.lv - combatLevel(S)) * NOTICE_PER_LEVEL, 1, NOTICE_MAX); },
+  // How far out of your depth you are: 0 = fine, up to 4 levels above you. After that a monster sees you from much further, outruns you, brings friends and won't let go
+  over(m) { return Math.max(0, m.lv - combatLevel(S) - DEEP_LEVELS); },
+  notice(m) { const o = this.over(m); return o ? Math.min(480, m.d.aggro * 1.3 + 110 + o * 50) : m.d.aggro * clamp(1 + (m.lv - combatLevel(S)) * NOTICE_PER_LEVEL, 1, NOTICE_MAX); },
+  pack(m) { const o = this.over(m); return o > 1 ? 9 : o ? 5 : 2; }, // how many may fight you at once
   fight(m) { m.st = 'fight'; m.cd = Math.max(m.cd, 0.9); this.p.act = { k: 'fight', m, t: 0, len: swingTime(), walk: 0, side: this.p.x <= m.x ? -1 : 1, done: false }; },
   hurtMob(m, mult = 1, opt = {}) {
     const p = this.p; if (m.st === 'dead') return;
@@ -166,7 +187,7 @@ const Z = {
     const p = this.p, x = 4 + m.lv * 0.9, lucky = 1 + 0.2 * rank(26); m.st = 'dead'; m.t = m.elite ? 1e9 : m.rare ? 240 : 30; S.stat.kills++; S.stat.k[m.k] = (S.stat.k[m.k] || 0) + 1; S.stat.above = Math.max(S.stat.above, m.lv - combatLevel(S)); if (S.hp > 0 && S.hp < maxHp() * 0.1) S.stat.close++; p.blood = 5; if (rank(16)) S.hp = Math.min(maxHp(), S.hp + maxHp() * 0.02 * rank(16));
     gainXp(S.train, x); gainXp('vit', x * VIT_SHARE); this.say('+' + Math.round(x) + ' ' + skillName(S.train) + ' XP', '#a5f0e4', m.x, m.y - 40);
     const g = Math.round(m.lv * (1 + Math.random()) * lucky * (m.rare ? 6 : 1)) + 1; S.gold += g; this.say('+' + g + ' gold', '#ffd050', m.x, m.y - 70);
-    let row = 0; const got = {}; m.d.loot.forEach(([id, c]) => { if (Math.random() < c * lucky) got[id] = (got[id] || 0) + 1; });
+    let row = 0; const got = {}; m.d.loot.forEach(([id, c]) => { if (Math.random() < c * lucky) got[id] = (got[id] || 0) + 1; }); if (S.tut && !got.raw0) got.raw0 = 1;
     Object.keys(got).forEach((id) => { const lost = addTo('bag', id, got[id]); this.say(lost ? 'Bag is full' : '+' + got[id] + ' ' + item(id).name, lost ? '#ffb090' : '#e8f4c8', m.x, m.y - 84 - row++ * 14); });
     questEvent('kill', m.k); if (m.elite) { questEvent('elite', m.elite); if (m.elite === 'guardian') this.say('The stag is free!', '#a5f0e4', m.x, m.y - 100, true); }
     const find = rareDrop(m); if (find) { this.drops.push({ id: find, x: m.x, y: m.y, t: 0 }); ui.toast('Rare find: ' + item(find).name + '!'); }
@@ -182,12 +203,13 @@ const Z = {
     if (S.hp <= 0) { if (rank(27) && this.champion) { this.champion = false; S.hp = Math.round(maxHp() * 0.5); p.inv = 2; this.say('Champion! You get back up', '#ffd050', p.x, p.y - 76, true); } else this.fall(); }
     return true;
   },
-  fall() { S.stat.falls++; const lost = Math.floor(S.gold * 0.1); S.gold -= lost; S.hp = maxHp(); this.on = false; ui.defeated(lost); },
-  potion() {
-    const p = this.p, id = countIn('bag', 'potion') ? 'potion' : countIn('bag', 'big') ? 'big' : null; if (p.potCd > 0) return;
-    if (!id) return this.say('No potions', '#ffb090'); if (S.hp >= maxHp()) return this.say('Health is full', '#e8f4c8');
-    takeFrom('bag', id, 1); const h = Math.round(maxHp() * (id === 'big' ? 0.8 : 0.4) * (1 + 0.12 * rank(22))); S.hp = Math.min(maxHp(), S.hp + h); p.potCd = 4; this.say('+' + h, '#8ef08a');
+  fall() { S.stat.falls++; const lost = Math.floor(S.gold * 0.1); S.gold -= lost; S.hp = Math.round(maxHp() * 0.5); this.on = false; ui.defeated(lost); },
+  heal(id, none = 'Nothing to eat') { // one tap on food or a potion
+    const p = this.p; if (p.potCd > 0) return; if (!id) return this.say(none, '#ffb090'); if (S.hp >= maxHp()) return this.say('Health is full', '#e8f4c8');
+    takeFrom('bag', id, 1); const h = healed(potHeal(id) || FOODS[+id.slice(3)][2]); S.hp = Math.min(maxHp(), S.hp + h); p.potCd = HEAL_WAIT; this.say('+' + h, '#8ef08a');
   },
+  potion(id = bestPotion()) { this.heal(id, 'No potions'); },
+  eat(id = bestFood()) { this.heal(id, 'No food'); },
   // Specials go off by themselves during a fight, as soon as they are ready
   special(i) {
     const p = this.p, id = S.spec[i], a = p.act; if (id === null || id === undefined || p.cds[i] > 0 || !a || a.k !== 'fight') return; const t = TALENTS[id], k = rank(id), m = a.m; if (!k) return;
@@ -211,6 +233,7 @@ const Z = {
     const p = this.p; this.time += dt;
     ['inv', 'hurt', 'tonic', 'stance', 'thorns', 'rally', 'blood', 'potCd'].forEach((k) => { if (p[k] > 0) p[k] -= dt; }); p.cds = p.cds.map((c) => Math.max(0, c - dt));
     if (rank(25)) { p.regen += dt * maxHp() * 0.001 * rank(25); if (p.regen >= 1) { S.hp = Math.min(maxHp(), S.hp + 1); p.regen -= 1; } }
+    p.war = (p.act && p.act.k === 'fight') || this.mobs.some((m) => m.st === 'fight') ? 1.5 : Math.max(0, p.war - dt); // in a fight, and a moment after
     p.calm = this.mobs.some((m) => m.st !== 'dead' && m.st !== 'idle' && m.st !== 'home') ? 0 : (p.calm || 0) + dt; // heal slowly when nothing is chasing you
     if (p.calm > 4 && S.hp < maxHp()) { p.regen += dt * maxHp() * SLOW_HEAL; if (p.regen >= 1) { S.hp = Math.min(maxHp(), S.hp + Math.floor(p.regen)); p.regen %= 1; } }
     // walking
@@ -249,7 +272,9 @@ const Z = {
     for (const m of this.mobs) this.think(m, dt);
     for (const f of this.fx) { f.t += dt; if (f.vx !== undefined) { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 260 * dt; } } this.fx = this.fx.filter((f) => f.t < f.life);
     // region and camera
-    const g = REGIONS.filter((q) => p.x >= q[0]).pop()[1]; if (g !== this.region) { this.region = g; this.regionT = 2.6; } if (this.regionT > 0) this.regionT -= dt;
+    const g = REGIONS.filter((q) => p.x >= q[0]).pop()[1]; if (g !== this.region) { this.region = g; this.regionT = 2.6; }
+    const ri = REGIONS.findIndex((q) => q[0] - 520 > p.x), near = REGIONS[(ri < 0 ? REGIONS.length : ri) - 1], lv = [0, 7, 13, 20][REGIONS.indexOf(near)]; // a warning a little before the monsters can see you
+    if (near !== this.nearR) { if (this.nearR && near[0] > this.nearR[0] && lv > combatLevel(S) + DEEP_LEVELS) { this.warn = lv; this.warnT = 4.5; } this.nearR = near; } if (this.warnT > 0) this.warnT -= dt; if (this.regionT > 0) this.regionT -= dt;
     if (p.x > S.stat.far) { S.stat.far = Math.round(p.x); if (Math.floor(p.x / 100) !== Math.floor((p.x - 3) / 100)) ui.feats(); }
     const cx = clamp(p.x - VW / 2 + p.face * 24, 0, WW - VW), cy = clamp(p.y - VH / 2 - 14, 0, WH - VH), q = 1 - Math.pow(0.002, dt); this.cam[0] += (cx - this.cam[0]) * q; this.cam[1] += (cy - this.cam[1]) * q;
     ui.hud();
@@ -263,17 +288,17 @@ const Z = {
     if (m.stun > 0) { m.stun -= dt; if (!p.act && !this.angry(m)) { m.stun = 0; m.st = 'home'; } return; }
     const go = (x, y, s) => { const l = Math.hypot(x, y) || 1; this.move(m, x / l * s * dt, y / l * s * 0.8 * dt, 8); m.anim += dt * s / 13; if (Math.abs(x) > 2) m.dir = x > 0 ? 1 : -1; };
     if (m.st === 'idle') {
-      if (this.angry(m) && dist < this.notice(m) && this.mobs.filter((q) => q.st === 'fight').length < 2) { m.st = 'fight'; m.cd = 0.5; this.say('!', '#ff8a60', m.x, m.y - 58, true); return; }
+      if (this.angry(m) && dist < this.notice(m) && this.mobs.filter((q) => q.st === 'fight').length < this.pack(m)) { m.st = 'fight'; m.cd = 0.5; this.say('!', '#ff8a60', m.x, m.y - 58, true); return; }
       if (this.nearMob(80) === m && !p.act) return; // stands still while you walk up
       m.t -= dt; if (m.t <= 0) { m.t = 1.5 + Math.random() * 3; m.walk = Math.random() < 0.6; m.tx = m.hx + Math.random() * 120 - 60; m.ty = clamp(m.hy + Math.random() * 80 - 40, MINY, MAXY); }
       if (m.walk && Math.hypot(m.tx - m.x, m.ty - m.y) > 6) { go(m.tx - m.x, m.ty - m.y, d.speed * 0.35); m.moving = true; } else m.moving = false;
     } else if (m.st === 'fight') {
       const mine = p.act && p.act.k === 'fight' && p.act.m === m, busy = p.act && p.act.k === 'fight', reach = d.r + 36;
-      if (!mine && (dist > 260 || Math.hypot(m.x - m.hx, m.y - m.hy) > 340 || (!busy && !this.angry(m)))) { m.st = 'home'; return; } // gives up
+      const o = this.over(m); if (!mine && (dist > (o ? 560 : 260) || Math.hypot(m.x - m.hx, m.y - m.hy) > (o ? 1100 : 340) || (!busy && !this.angry(m)))) { m.st = 'home'; return; } // gives up
       m.dir = dx > 0 ? 1 : -1; m.moving = false; if (mine && p.act.walk >= 0) return;
-      if (!mine && dist > reach) { go(dx, dy, d.speed); m.moving = true; return; }
+      if (!mine && dist > reach) { go(dx, dy, o ? Math.max(d.speed, 148 + Math.min(40, o * 8)) : d.speed); m.moving = true; return; }
       if (!busy && !p.moving && S.eq.Weapon) { if (p.act && p.act.k === 'gather') p.back = p.act.n; this.fight(m); return; } // standing still: fight back
-      if (m.cd <= 0) { m.cd = m.k === 'bear' ? 2.3 : 1.8; m.bite = 0.3; if (Math.random() < 0.82) this.hurtMe(Math.random() * mobMaxHit(m), m); else this.say('Miss', '#d8d0c0'); }
+      if (m.cd <= 0) { m.cd = (m.k === 'bear' ? 2.3 : 1.8) * (o ? 0.75 : 1); m.bite = 0.3; if (Math.random() < 0.82) this.hurtMe(Math.random() * mobMaxHit(m) * (1 + 0.15 * o), m); else this.say('Miss', '#d8d0c0'); }
     }
     else if (m.st === 'home') { go(m.hx - m.x, m.hy - m.y, d.speed * 1.3); m.hp = Math.min(m.max, m.hp + m.max * 0.3 * dt); if (Math.hypot(m.hx - m.x, m.hy - m.y) < 14) { m.st = 'idle'; m.t = 1; m.hp = m.max; m.moving = false; } }
   },
@@ -281,7 +306,7 @@ const Z = {
   // ----- drawing -----
   draw() {
     const c = this.cx, p = this.p, X = Math.round(this.cam[0]), Y = Math.round(this.cam[1]); c.imageSmoothingEnabled = false; c.setTransform(2, 0, 0, 2, 0, 0);
-    for (let i = Math.floor(X / 844); i <= Math.min(5, Math.floor((X + VW - 1) / 844)); i++) if (IMG['g' + i]) c.drawImage(IMG['g' + i], i * 844 - X, -Y);
+    for (let i = Math.floor(X / 844); i <= Math.min(8, Math.floor((X + VW - 1) / 844)); i++) if (IMG['g' + i]) c.drawImage(IMG['g' + i], i * 844 - X, -Y);
     const shadow = (x, y, w) => { c.fillStyle = 'rgba(10,8,24,.3)'; c.beginPath(); c.ellipse(Math.round(x - X), Math.round(y - Y), w, w * 0.36, 0, 0, 7); c.fill(); };
     const list = []; const vis = (x, y) => x > X - 90 && x < X + VW + 90 && y > Y - 40 && y < Y + VH + 130;
     for (const d of this.deco) if (vis(d.x, d.y)) list.push([d.pic.startsWith('gate') ? d.y - 12 : d.y, () => this.prop(d.pic, d.x, d.y, X, Y)]);
@@ -290,14 +315,14 @@ const Z = {
     for (const k in NPCS) if (vis(NPCS[k].x, NPCS[k].y)) list.push([NPCS[k].y, () => this.drawNpc(k, X, Y, shadow)]);
     for (const id in S.q.on) { const q = quest(id); if (q) q.need.forEach((n, i) => { // places to find, marked when you get close
       if (n.t !== 'find' || S.q.on[id][i] || !vis(n.x, n.y)) return; list.push([n.y, () => { if (n.pic) this.prop(n.pic, n.x, n.y, X, Y); this.label('?', n.x - X, n.y - Y - (n.pic ? 42 : 60) + Math.round(Math.sin(this.time * 4) * 2), 32, '#ffd050'); }]); }); }
+    for (const q of this.chests) if (!q.done && vis(q.x, q.y)) list.push([q.y, () => { shadow(q.x, q.y - 3, 22); if (IMG.chest) c.drawImage(IMG.chest, q.t * 48, q.open ? 52 : 0, 48, 52, Math.round(q.x - X) - 24, Math.round(q.y - Y) - 48, 48, 52); }]);
     for (const d of this.drops) if (vis(d.x, d.y)) list.push([d.y, () => { const it = item(d.id), u = Math.round(Math.sin(this.time * 4) * 2); shadow(d.x, d.y, 12); if (IMG[it.sheet]) c.drawImage(IMG[it.sheet], it.x * 44, it.y * 44, 44, 44, Math.round(d.x - X) - 18, Math.round(d.y - Y) - 38 + u, 36, 36); }]);
     list.push([p.y, () => this.drawHero(X, Y, shadow)]); list.sort((a, b) => a[0] - b[0]); for (const q of list) q[1]();
-    // the target you can use now
-    const md = this.mode(), arrow = (x, y) => { c.fillStyle = '#ffe8a0'; const u = Math.round(Math.sin(this.time * 6) * 2); c.fillRect(x - 5, y + 14 + u, 10, 3); c.fillRect(x - 3, y + 11 + u, 6, 3); c.fillRect(x - 1, y + 8 + u, 2, 3); };
+    // where you are walking to
+    const arrow = (x, y) => { c.fillStyle = '#ffe8a0'; const u = Math.round(Math.sin(this.time * 6) * 2); c.fillRect(x - 5, y + 14 + u, 10, 3); c.fillRect(x - 3, y + 11 + u, 6, 3); c.fillRect(x - 1, y + 8 + u, 2, 3); };
     if (p.goal) arrow(Math.round(p.goal.o.x - X), Math.round(p.goal.o.y - Y));
-    const foe = !p.goal && md === 'fight' && !p.act ? this.nearMob() : null; if (foe) arrow(Math.round(foe.x - X), Math.round(foe.y - Y));
-    const n = p.act && p.act.n ? p.act.n : p.goal ? null : this.nearNode(); if (n && (md === 'ore' || md === 'log')) { const x = Math.round(n.x - X), y = Math.round(n.y - Y); if (p.act && p.act.k === 'gather') { c.fillStyle = '#0f0c1a'; c.fillRect(x - 27, y + 12, 54, 9); c.fillStyle = '#e2ab45'; c.fillRect(x - 25, y + 14, Math.round(50 * Math.min(1, p.act.t / gatherTime(n.kind, n.tier))), 5); } else { c.fillStyle = '#ffe8a0'; const u = Math.round(Math.sin(this.time * 6) * 2); c.fillRect(x - 5, y + 14 + u, 10, 3); c.fillRect(x - 3, y + 11 + u, 6, 3); c.fillRect(x - 1, y + 8 + u, 2, 3); } }
-    const deep = clamp((p.x - 1500) / 3000, 0, 1) * 0.2; if (deep > 0.01) { c.fillStyle = 'rgba(10,12,40,' + deep.toFixed(3) + ')'; c.fillRect(0, 0, VW, VH); }
+    if (p.act && p.act.k === 'gather') { const n = p.act.n, x = Math.round(n.x - X), y = Math.round(n.y - Y); c.fillStyle = '#0f0c1a'; c.fillRect(x - 27, y + 12, 54, 9); c.fillStyle = '#e2ab45'; c.fillRect(x - 25, y + 14, Math.round(50 * Math.min(1, p.act.t / gatherTime(n.kind, n.tier))), 5); }
+    const deep = clamp((p.x - 2250) / 4500, 0, 1) * 0.2; if (deep > 0.01) { c.fillStyle = 'rgba(10,12,40,' + deep.toFixed(3) + ')'; c.fillRect(0, 0, VW, VH); }
     c.textAlign = 'center'; c.lineJoin = 'round';
     for (const f of this.fx) {
       const x = Math.round(f.x - X), y = Math.round(f.y - Y), k = f.t / f.life;
@@ -306,7 +331,9 @@ const Z = {
       else { c.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1; c.font = (f.big ? 26 : 19) + 'px "Jersey 15", monospace'; c.lineWidth = 4; c.strokeStyle = '#0f0c1a'; const yy = y - Math.round(k * 22); c.strokeText(f.text, x, yy); c.fillStyle = f.color; c.fillText(f.text, x, yy); c.globalAlpha = 1; }
     }
     if (Math.hypot(p.x - GATE[0], p.y - GATE[1]) < 150) this.label(qDone('guardian') ? 'Dungeon: coming soon' : 'Sealed: ' + S.q.seal + ' of 4 pieces', GATE[0] - X, GATE[1] - Y - 104, 20, '#a5f0e4');
+    tut.draw(c, X, Y, this.time);
     if (this.regionT > 0) { c.globalAlpha = Math.min(1, this.regionT); this.label('Greenwood: ' + this.region, VW / 2, 156, 30, '#ffe8a0'); c.globalAlpha = 1; }
+    if (this.warnT > 0) { this.label('Danger ahead: level ' + this.warn + ' and up', VW / 2, 128, 28, '#ff8a6a'); this.label('They will swarm you. Come back stronger', VW / 2, 150, 20, '#ffd0b8'); }
     if (S.hp < maxHp() * 0.3) { c.strokeStyle = 'rgba(200,40,40,.45)'; c.lineWidth = 14; c.strokeRect(0, 0, VW, VH); }
   },
   label(t, x, y, size, color) { const c = this.cx; c.textAlign = 'center'; c.font = size + 'px "Jersey 15", monospace'; c.lineWidth = 5; c.strokeStyle = '#0f0c1a'; c.strokeText(t, x, y); c.fillStyle = color; c.fillText(t, x, y); },
@@ -326,7 +353,7 @@ const Z = {
     c.save(); c.translate(x, y); if (m.size) c.scale(m.size, m.size); if (m.dir < 0) c.scale(-1, 1); if (m.bite > 0) c.translate(Math.round(Math.sin(m.bite / 0.3 * Math.PI) * 11), 0); if (m.hit > 0) c.filter = 'brightness(2.2)';
     if (IMG.mon) c.drawImage(IMG.mon, f * 88, m.d.row * 72, 88, 72, -44, -66, 88, 72); c.restore();
     const top = y - (m.k === 'stag' ? 70 : m.k === 'bear' ? 60 : 50) * (m.size || 1);
-    if (m.st === 'fight' || m.hp < m.max) { c.fillStyle = '#0f0c1a'; c.fillRect(x - 21, top, 42, 7); c.fillStyle = '#d84a4a'; c.fillRect(x - 19, top + 2, Math.round(38 * clamp(m.hp / m.max, 0, 1)), 3); }
+    if (m.st === 'fight' || (this.p.act && this.p.act.m === m)) { c.fillStyle = '#0f0c1a'; c.fillRect(x - 21, top, 42, 7); c.fillStyle = '#d84a4a'; c.fillRect(x - 19, top + 2, Math.round(38 * clamp(m.hp / m.max, 0, 1)), 3); }
     this.label((m.title ? m.title + ' ' : m.rare ? 'Rare ' : '') + 'Lv ' + m.lv, x, top - 4, 16, this.angry(m) ? '#ff8a6a' : '#a8f0a0'); if (m.stun > 0) this.label('Stunned', x, top - 18, 16, '#a8d8e8');
   },
   drawHero(X, Y, shadow) {
@@ -340,6 +367,7 @@ const Z = {
     };
     if (a && f === 15) tool(); if (IMG.hero) c.drawImage(IMG.hero, f * 56, row * 64, 56, 64, -28, -58, 56, 64); if (a && f > 15) tool();
     c.restore(); c.globalAlpha = 1;
+    if (p.war > 0) { const k = clamp(S.hp / maxHp(), 0, 1); c.fillStyle = '#0f0c1a'; c.fillRect(x - 23, y - 70, 46, 8); c.fillStyle = k < 0.35 ? '#f0803c' : '#6cc04a'; c.fillRect(x - 21, y - 68, Math.round(42 * k), 4); }
     if (p.stance > 0) { c.strokeStyle = 'rgba(168,216,232,.8)'; c.lineWidth = 2; c.beginPath(); c.ellipse(x, y - 24, 22, 32, 0, 0, 7); c.stroke(); }
   }
 };

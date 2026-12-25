@@ -90,7 +90,7 @@ const QUESTS = [
   { id: 'broth', npc: 'orla', lv: 18, after: 'web', name: 'Bone Broth',
     say: 'Forty bones and a very big pot. Do not make that face. It keeps the dark out, and it is quite nice with onion.',
     done: 'Perfect. You will smell it cooking from the bridge. There is no bridge, but you will smell it.',
-    need: [{ t: 'give', id: 'bones', n: 40 }, { t: 'give', id: 'log0', n: 40 }], pick: 700, gold: 700, items: [['big', 2]] },
+    need: [{ t: 'give', id: 'bones', n: 40 }, { t: 'give', id: 'log0', n: 40 }], pick: 700, xp: { cook: 1500 }, gold: 700, items: [['big', 2]] },
   { id: 'shield', npc: 'orla', lv: 19, after: 'web', name: 'Something Sturdy',
     say: 'My door blew off. I want a Hardened Copper shield to put in its place. It is the right size, and if a bear knocks, I want it to regret it.',
     done: 'It even has a handle! What a clever door.',
@@ -125,6 +125,10 @@ const ELITES = {
   stonehide: { k: 'bear', name: 'Stonehide', lv: 23, x: 4420, y: 1080, hp: 2, size: 1.35, quest: 'last', where: 'on the south-east trail' },
   guardian: { k: 'stag', name: 'The Ancient Stag', lv: 25, x: 4600, y: 420, hp: 2.6, size: 1.4, quest: 'guardian', where: 'north of the gate' }
 };
+for (const k in NPCS) { NPCS[k].x = Math.round(NPCS[k].x * BX); NPCS[k].y = Math.round(NPCS[k].y * BY); }
+for (const k in ELITES) { ELITES[k].x = Math.round(ELITES[k].x * BX); ELITES[k].y = Math.round(ELITES[k].y * BY); }
+QUESTS.forEach((q) => q.need.forEach((n) => { if (n.t === 'find') { n.x = Math.round(n.x * BX); n.y = Math.round(n.y * BY); } }));
+
 const WEAR_SET = ['Head', 'Chest', 'Legs', 'Hands', 'Boots', 'Weapon', 'Shield'];
 const quest = (id) => QUESTS.find((q) => q.id === id);
 const qDone = (id) => S.q.done.includes(id), qOn = (id) => !!S.q.on[id];

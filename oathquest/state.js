@@ -7,12 +7,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function freshState(sex) {
   return {
     v: 1, sex, gold: 0, hp: 9999, place: 'base', t: now(),
-    sk: { mine: [1, 0], wood: [1, 0], smith: [1, 0], prec: [1, 0], might: [1, 0], guard: [1, 0], vit: [1, 0] },
+    sk: { mine: [1, 0], wood: [1, 0], smith: [1, 0], prec: [1, 0], might: [1, 0], guard: [1, 0], vit: [1, 0], cook: [1, 0] },
     bagSize: 10, bag: [['potion', 2]], bank: [],
     eq: { Chest: 'Chest:s', Legs: 'Legs:s', Boots: 'Boots:s', Hands: 'Hands:s', Weapon: 'Weapon:w', Pickaxe: 'Pickaxe:w', Axe: 'Axe:w' },
-    b: { town: 1, forge: 1, bank: 1, hall: 1 }, up: null,
-    q: { done: [], on: {}, seal: 0 }, train: 'might', smelt: [null, null], smith: [null, null], tal: {}, spec: [null, null],
-    feats: {}, stat: { trips: 0, kills: 0, log0: 0, ore0: 0, bars: 0, made: [], far: 0, k: {}, above: 0, close: 0, falls: 0, rare: 0, gold: 0, purse: 0 }
+    b: { town: 1, forge: 1, bank: 1, hall: 1, cook: 1 }, up: null,
+    q: { done: [], on: {}, seal: 0 }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], tal: {}, spec: [null, null],
+    feats: {}, stat: { trips: 0, kills: 0, log0: 0, ore0: 0, bars: 0, made: [], far: 0, k: {}, above: 0, close: 0, falls: 0, rare: 0, chests: 0, goldChests: 0, cooked: 0, burnt: 0, gold: 0, purse: 0 }
   };
 }
 let S = null, memorySave = null;
@@ -22,7 +22,7 @@ let beat = Date.now(); // the last moment the game was open
 const FORGE_WHEN_CLOSED = false; // a paid feature could turn this on later
 function pauseForge(ms) {
   if (FORGE_WHEN_CLOSED || !S || ms <= 0) return;
-  S.smelt.forEach((j) => { if (j) j.start += ms; }); S.smith.forEach((j) => { if (j) j.end += ms; });
+  S.smelt.concat(S.cook).forEach((j) => { if (j) j.start += ms; }); S.smith.forEach((j) => { if (j) j.end += ms; });
 }
 function heartbeat() { if (document.hidden) return; const t = now(), gap = t - beat; if (gap > 4000) pauseForge(gap); beat = t; }
 
@@ -49,10 +49,12 @@ function wipe() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* noth
 // ---------- Items ----------
 function item(id) {
   const s = S ? S.sex : 'm';
-  if (GOODS[id]) { const g = GOODS[id]; return { id, name: g[0], sheet: 'goods', x: g[1], y: 0, type: g[2], sell: g[3], note: g[4], cap: g[2] === 'Potion' ? 5 : g[2] === 'Loot' ? 20 : 1, bankCap: g[2] === 'Potion' ? 20 : g[2] === 'Loot' ? 100 : 1, slot: g[2] === 'Necklace' ? 'Necklace' : null, stat: g[2] === 'Necklace' ? 'Health' : null, val: id === 'pendant' ? 40 : 10 }; }
+  if (GOODS[id]) { const g = GOODS[id]; return { id, name: g[0], sheet: potHeal(id) ? 'food' : 'goods', x: g[1], y: potHeal(id) ? 2 : 0, type: g[2], sell: g[3], note: g[4], cap: g[2] === 'Potion' ? 5 : g[2] === 'Loot' ? 20 : 1, bankCap: g[2] === 'Potion' ? 20 : g[2] === 'Loot' ? 100 : 1, slot: g[2] === 'Necklace' ? 'Necklace' : null, stat: g[2] === 'Necklace' ? 'Health' : null, val: id === 'pendant' ? 40 : 10 }; }
   const k = id.slice(0, 3), n = +id.slice(3);
   if (k === 'ore') return { id, name: ORES[n], sheet: 'start', x: 12 + n, y: 0, type: 'Resource', sell: SELL_ORE[n], cap: 20, bankCap: 100, note: 'Smelt it at the Forge.' };
   if (k === 'log') return { id, name: WOODS[n] + ' logs', sheet: 'goods', x: 1 + n, y: 0, type: 'Resource', sell: SELL_LOG[n], cap: 20, bankCap: 100, note: 'Fuel for the Forge, and used for buildings, shields and handles.' };
+  if (k === 'raw') return { id, name: FOODS[n][0], sheet: 'food', x: n, y: 0, type: 'Resource', sell: SELL_RAW[n], cap: 20, bankCap: 100, note: 'Cook it at the Cookhouse before you can eat it.' };
+  if (k === 'eat') return { id, name: FOODS[n][1], sheet: 'food', x: n, y: 1, type: 'Food', sell: SELL_FOOD[n], cap: 20, bankCap: 100, note: 'Heals ' + FOODS[n][2] + ' health at once.' };
   if (k === 'bar') return { id, name: METALS[n] + ' bar', sheet: 'metal', x: 0, y: n, type: 'Resource', sell: SELL_BAR[n], cap: 20, bankCap: 100, note: 'Used for gear and buildings.' };
   const [slot, m] = id.split(':'), g = GEAR[slot];
   const base = { id, slot, type: slot, cap: 1, bankCap: 1, note: '' };
@@ -203,6 +205,7 @@ const doneBars = (j) => clamp(Math.floor((now() - j.start) / (j.each * 1000)), 0
 const nextBar = (j) => j.start + (doneBars(j) + 1) * j.each * 1000;
 const readyCount = () => S.smelt.reduce((a, j) => a + (j ? doneBars(j) : 0), 0) + S.smith.filter((j) => j && j.end <= now()).length;
 function collect(kind, i) {
+  if (kind === 'cook') return takeFood(i);
   const j = S[kind][i]; if (!j || (kind === 'smelt' ? doneBars(j) < 1 : j.end > now())) return '';
   const g = Math.floor(j.m / 2) + 1;
   if (kind === 'smelt') {
@@ -215,6 +218,28 @@ function collect(kind, i) {
   gainXp('smith', GEAR[j.slot][3] * g * 12 * (1 + j.m * 0.5)); if (!S.stat.made.includes(id)) S.stat.made.push(id); S.smith[i] = null; return item(id).name + ' in your bag';
 }
 const jobsReady = () => readyCount() > 0;
+
+// ---------- The Cookhouse: raw food and a log or two in, dinner out ----------
+const cookSpeed = () => (S.b.cook >= 10 ? 0.5 : 1 - 0.05 * (S.b.cook - 1)), fires = () => (S.b.cook >= 5 ? 2 : 1);
+const foodWhy = (m) => (S.b.cook < COOK_REQ[m] ? 'Needs Cookhouse level ' + COOK_REQ[m] + '.' : S.sk.cook[0] < METAL_LV[m] ? 'Needs Cooking level ' + METAL_LV[m] + '.' : '');
+const burnChance = (m) => (S.sk.cook[0] >= MAX_SKILL ? 0 : clamp(0.3 - 0.03 * (S.sk.cook[0] - METAL_LV[m]), 0, 0.3)); // none left 10 levels after you learn it, and never at the max level
+const fuelLog = (m) => 'log' + Math.floor(m / 2), maxCook = (m) => Math.min(50, count('raw' + m), count(fuelLog(m)) * FOOD_PER_LOG);
+const freeFire = () => { for (let i = 0; i < fires(); i++) if (!S.cook[i]) return i; return -1; };
+const cookReady = () => S.cook.reduce((a, j) => a + (j ? doneBars(j) : 0), 0);
+function startCook(m, n) {
+  const i = freeFire(); if (foodWhy(m) || i < 0 || n < 1 || n > maxCook(m)) return false;
+  take('raw' + m, n); take(fuelLog(m), Math.ceil(n / FOOD_PER_LOG)); S.cook[i] = { m, n, all: n, each: FOODS[m][3] * cookSpeed(), start: now() }; return true;
+}
+function takeFood(i) {
+  const j = S.cook[i]; if (!j || doneBars(j) < 1) return ''; const d = doneBars(j), chance = S.tut ? 0 : burnChance(j.m); let ok = 0, bad = 0;
+  while (ok + bad < d && room(S.bag, S.bagSize, 'eat' + j.m) > 0) { if (Math.random() < chance) bad++; else { ok++; addTo('bag', 'eat' + j.m, 1); } }
+  const k = ok + bad; if (!k) return 'Bag is full. Make some room first.'; S.stat.cooked += ok; S.stat.burnt += bad; gainXp('cook', k * FOODS[j.m][4]);
+  j.n -= k; j.start += k * j.each * 1000; if (j.n < 1) S.cook[i] = null; return '+' + ok + ' ' + FOODS[j.m][1] + (bad ? ', ' + bad + ' burnt' : '') + (k < d ? '. Bag is full' : '');
+}
+// The food or potion to use now: the smallest one that is enough, or the biggest you carry
+function bestHeal(list) { const l = list.filter(([id]) => countIn('bag', id)), miss = maxHp() - S.hp; return l.length ? (l.find(([, h]) => h >= miss) || l[l.length - 1])[0] : null; }
+const bestFood = () => bestHeal(FOODS.map((f, i) => ['eat' + i, f[2]])), bestPotion = () => bestHeal(POTIONS);
+const healed = (h) => Math.round(h * (1 + 0.12 * rank(22))), foodCount = () => FOODS.reduce((a, f, i) => a + countIn('bag', 'eat' + i), 0), potCount = () => POTIONS.reduce((a, p) => a + countIn('bag', p[0]), 0);
 
 // ---------- Buildings ----------
 const matId = (k) => (k[0] === 'm' ? 'bar' : 'log') + k.slice(1);
@@ -240,6 +265,19 @@ function awayReward() {
   const got = {}, due = { ore0: Math.floor(secs * 0.05 / gatherTime('ore', 0)), log0: Math.floor(secs * 0.05 / gatherTime('log', 0)) }; // take turns, so ore and logs share the bag
   for (let go = true; go;) { go = false; for (const id of ['ore0', 'log0']) { const n = Math.min(20, due[id]), k = n - (n ? addTo('bag', id, n) : 0); due[id] -= n; if (k > 0) { got[id] = (got[id] || 0) + k; go = true; } } }
   return Object.keys(got).length ? { secs, got } : null;
+}
+// ---------- Chests ----------
+function rollChest() { let r = Math.random() * 100; for (let t = CHESTS.length - 1; t > 0; t--) { if (r < CHESTS[t][1]) return t; r -= CHESTS[t][1]; } return 0; }
+function fillChest(t, lv) { // [[item, amount]...], gold always first. A gold chest always holds a piece of Hardened Copper gear
+  const between = (a, b) => a + Math.floor(Math.random() * (b - a + 1)), out = [['gold', Math.round((6 + lv * 2.5) * CHESTS[t][3] * (0.75 + Math.random() * 0.5))]], l = CHEST_LOOT[t].filter((q) => lv >= q[4]), gear = (m) => SMITH_ORDER[Math.floor(Math.random() * SMITH_ORDER.length)] + ':' + m;
+  if (t === 3) out.push([gear(1), 1]);
+  while (out.length <= CHESTS[t][2] && l.length) { let r = Math.random() * l.reduce((a, q) => a + q[3], 0), i = 0; while (i < l.length - 1 && (r -= l[i][3]) > 0) i++; const [id, a, b] = l.splice(i, 1)[0]; out.push([id === 'gear0' ? gear(0) : id, between(a, b)]); }
+  return out;
+}
+// Takes what fits. What doesn't fit stays in the chest
+function emptyChest(o) {
+  if (!o.open) { o.open = true; S.stat.chests++; if (o.t === 3) S.stat.goldChests++; }
+  o.items = o.items.filter((q) => { if (q[0] === 'gold') { S.gold += q[1]; return false; } q[1] = addTo('bag', q[0], q[1]); return q[1] > 0; }); o.done = !o.items.length; return o.done;
 }
 // Gives out every achievement that has been earned and returns the new ones
 function checkFeats() {
