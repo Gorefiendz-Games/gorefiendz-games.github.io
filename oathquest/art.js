@@ -8,3 +8,13 @@ TRAILS.forEach((l) => l.forEach((q) => { q[0] *= BX; q[1] *= BY; })); // the mai
 const HANDS = [[-4.8, -41.4], [8.6, -36.6], [11, -25.4]];
 
 const GATE_SOCKETS = [[45, 68], [55, 73], [45, 80], [55, 85]];
+
+// Armor you can see: one picture for each metal, with a row for each piece. Only the metals you wear are loaded
+const WEAR_ROWS = ['Shield', 'Legs', 'Boots', 'Chest', 'Hands', 'Head'];
+function wornLayers(side) { // [row, metal]. Seen from the side the shield is behind you, otherwise in front
+  const l = WEAR_ROWS.map((s, i) => [i, S.eq[s] ? (S.eq[s].endsWith(':g') ? 8 : +S.eq[s].split(':')[1]) : NaN]).filter((q) => q[1] >= 0); return side ? l : l.filter((q) => q[0]).concat(l.filter((q) => !q[0]));
+}
+function wearImg(t) { const k = 'wear' + t; if (IMG[k] === undefined) { IMG[k] = null; const i = new Image(); i.onload = () => { IMG[k] = i; }; i.src = 'img/' + k + '.png'; } return IMG[k]; }
+
+// The dungeon's own things, from dprops.png
+const DPROPS = {"pillar": [0, 0, 56, 128, 28, 114], "pillar2": [57, 0, 56, 128, 28, 114], "bones": [114, 0, 56, 34, 28, 24], "rubble": [171, 0, 74, 48, 36, 32], "rubble2": [246, 0, 74, 48, 36, 32], "tomb": [321, 0, 100, 70, 50, 46], "tomb2": [422, 0, 100, 70, 50, 46], "throne": [523, 0, 96, 132, 48, 116], "urn": [620, 0, 34, 42, 17, 32], "bars": [655, 0, 30, 150, 15, 144], "exit": [686, 0, 84, 112, 42, 104], "exit2": [771, 0, 84, 112, 42, 104]};

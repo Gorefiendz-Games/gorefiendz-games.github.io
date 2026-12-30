@@ -1,0 +1,100 @@
+'use strict';
+// ---------- Names and leaderboards, kept online ----------
+const FIREBASE = { apiKey: 'AIzaSyAuAi45DOs_s1-gbW0a8_UEFJ0I4_G5vlU', authDomain: 'oathquest-5b6a0.firebaseapp.com', projectId: 'oathquest-5b6a0', appId: '1:1010162607611:web:9803b3b2fa1ecd27f8175e' };
+const HIDE_AT = 3, BOARD_SIZE = 100, SEND_EVERY = 300; // reports before a name is covered up, players on a board, seconds between sending scores
+const NET_CAP = { mine: [15800000, 40], wood: [15800000, 40], smith: [270000, 1], cook: [2700000, 7], craft: [810000, 3] }; // most XP there can be, most XP a second. The same numbers are in the database's rules
+const BOARDS = [['tot', 'Total level'], ['dun', 'Gatehall time'], ['pts', 'Achievements'], ...SKILLS.map(([k, n]) => [k, n])];
+const allXp = (k) => { const [lv, xp] = S.sk[k]; let t = xp; for (let l = 1; l < lv; l++) t += xpNeed(l, k); return Math.round(t); };
+const lvOf = (k, xp) => { let l = 1; while (l < MAX_SKILL && xp >= xpNeed(l, k)) { xp -= xpNeed(l, k); l++; } return l; };
+
+const net = (() => {
+  const on = /(^|\.)github\.io$/.test(location.hostname) || location.hostname === 'localhost'; // only the game's own web page can reach the database
+  const DB = `projects/${FIREBASE.projectId}/databases/(default)/documents`, API = 'https://firestore.googleapis.com/v1/', path = (p) => DB + '/' + p;
+  const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } return v; };
+  let id = null, me = null, skew = 0, sentAt = 0, sentAs = '', busy = null; const boards = {};
+  const enc = (v) => typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : { mapValue: { fields: encAll(v) } };
+  const encAll = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, enc(v)]));
+  const dec = (v) => 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.booleanValue : 'integerValue' in v ? +v.integerValue : 'timestampValue' in v ? Date.parse(v.timestampValue) : v.mapValue ? decAll(v.mapValue.fields || {}) : null;
+  const decAll = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, dec(v)]));
+  const read = (d) => ({ uid: d.name.split('/').pop(), ...decAll(d.fields || {}) });
+
+  async function ask(url, body, token) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 12000);
+    try {
+      const r = await fetch(url, { method: 'POST', signal: stop.signal, headers: { ...(typeof body === 'string' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: typeof body === 'string' ? body : JSON.stringify(body) }), j = await r.json();
+      if (!r.ok) { const e = new Error((j.error || (j[0] || {}).error || {}).status || (j.error || {}).message || 'HTTP ' + r.status); e.code = r.status; throw e; } return j;
+    } finally { clearTimeout(t); }
+  }
+  // every phone gets a hidden ID of its own the first time. It isn't part of the save, so starting again keeps it
+  async function token() {
+    if (id && id.until > Date.now()) return id.token;
+    if (!busy) busy = (async () => {
+      const old = store('oqid');
+      if (old && old.refresh) {
+        try { const r = await ask('https://securetoken.googleapis.com/v1/token?key=' + FIREBASE.apiKey, 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(old.refresh)); id = { uid: r.user_id, token: r.id_token, until: Date.now() + (r.expires_in - 120) * 1000 }; store('oqid', { uid: id.uid, refresh: r.refresh_token }); return; }
+        catch (e) { if (!/USER_NOT_FOUND|INVALID_REFRESH_TOKEN|USER_DISABLED/.test(e.message)) throw e; }
+      }
+      const r = await ask('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + FIREBASE.apiKey, { returnSecureToken: true }); id = { uid: r.localId, token: r.idToken, until: Date.now() + (r.expiresIn - 120) * 1000 }; me = null; store('oqid', { uid: id.uid, refresh: r.refreshToken });
+    })().finally(() => { busy = null; });
+    await busy; return id.token;
+  }
+  const call = async (what, body) => { const t = await token(); return ask(API + DB + what, body, t); };
+  async function get(...paths) { const r = await call(':batchGet', { documents: paths.map(path) }), out = paths.map(() => null); r.forEach((q) => { if (q.readTime) skew = Date.parse(q.readTime) - Date.now(); if (q.found) out[paths.map(path).indexOf(q.found.name)] = read(q.found); }); return out; }
+  const commit = (writes) => call(':commit', { writes });
+  const put = (p, o, times = []) => ({ update: { name: path(p), fields: encAll(o) }, currentDocument: { exists: false }, ...(times.length ? { updateTransforms: times.map((f) => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })) } : {}) });
+  const set = (p, o, times = []) => ({ update: { name: path(p), fields: encAll(o) }, updateMask: { fieldPaths: Object.keys(o) }, currentDocument: { exists: true }, ...(times.length ? { updateTransforms: times.map((f) => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })) } : {}) });
+  const del = (p) => ({ delete: path(p) });
+
+  const counts = () => S && !S.trial && !S.cheated; // heroes helped by the test buttons stay off the boards
+  function scores(born) { // never more than the rules allow; a hero from before the leaderboards catches up by itself
+    const secs = born ? Math.max(0, (Date.now() + skew - born) / 1000 - 10) : 0, sk = {}; let tot = 0;
+    SKILLS.forEach(([k]) => { const [most, rate] = NET_CAP[k] || [1640000, 5]; sk[k] = counts() ? Math.min(allXp(k), most, Math.floor(5000 + rate * secs)) : 0; tot += sk[k]; });
+    return { sk, tot, dun: counts() && S.dun.best >= 120 ? Math.min(36000, Math.round(S.dun.best)) : 0, pts: counts() ? Math.min(5000, featPoints()) : 0 };
+  }
+
+  // Take a name. Answers 'ok', 'taken' or 'used' (no name change left). Throws without internet
+  async function claim(name, why) { // why: new = a new hero, change = the same hero, old = a hero whose name isn't kept online yet
+    await token(); const key = names.key(name), [p, n] = await get('players/' + id.uid, 'names/' + key);
+    if (n && n.uid !== id.uid) return 'taken'; me = p;
+    const fresh = why === 'new' || (why === 'old' && p && !p.bad); if (p && p.name === name && why !== 'new') return 'ok';
+    try {
+      if (p && !fresh) { // a new name for the same hero
+        if (!p.bad && p.ren >= FREE_RENAMES) return 'used';
+        const w = [set('players/' + id.uid, { name, key, ren: p.bad ? p.ren : p.ren + 1, rep: 0, ok: false, bad: false, ...scores(p.born) }, ['at'])];
+        if (key !== p.key) { w.push(put('names/' + key, { uid: id.uid })); const [o] = await get('names/' + p.key); if (o && o.uid === id.uid) w.push(del('names/' + p.key)); } await commit(w);
+      } else {
+        if (p) { const [o] = await get('names/' + p.key), w = [del('players/' + id.uid)]; if (o && o.uid === id.uid) w.push(del('names/' + p.key)); await commit(w); }
+        const left = !p && n; await commit([put('players/' + id.uid, { name, key, ...scores(0), ren: 0, rep: 0, ok: false, bad: false }, ['at', 'born']), ...(left ? [] : [put('names/' + key, { uid: id.uid })])]);
+      }
+    } catch (e) { if (e.code === 409) return 'taken'; throw e; }
+    [me] = await get('players/' + id.uid); for (const k in boards) delete boards[k]; return 'ok';
+  }
+
+  // Send scores. Answers 'bad' when the owner removed the name, 'gone' when it isn't kept online yet
+  async function send(now_) {
+    if (!on || !S || S.trial || !S.name || !S.claimed) return ''; if (!now_ && Date.now() - sentAt < SEND_EVERY * 1000) return ''; sentAt = Date.now();
+    if (!me) { await token(); [me] = await get('players/' + id.uid); if (!me) return 'gone'; if (me.bad) return 'bad'; }
+    const s = scores(me.born), as = JSON.stringify(s); if (as === sentAs) return ''; await commit([set('players/' + id.uid, s, ['at'])]); sentAs = as; Object.assign(me, s); return 'sent';
+  }
+
+  const field = (b) => ['tot', 'dun', 'pts'].includes(b) ? b : 'sk.' + b, val = (p, b) => (b in p ? p[b] : p.sk ? p.sk[b] : 0) || 0;
+  const more = (f, op, v) => ({ fieldFilter: { field: { fieldPath: f }, op, value: { integerValue: String(v) } } });
+  async function board(b) {
+    const old = boards[b]; if (old && Date.now() - old.at < 600000) return Object.assign(old, { mine: me ? val(me, b) : 0 });
+    const f = field(b), up = b === 'dun', r = await call(':runQuery', { structuredQuery: { from: [{ collectionId: 'players' }], where: more(f, 'GREATER_THAN', 0), orderBy: [{ field: { fieldPath: f }, direction: up ? 'ASCENDING' : 'DESCENDING' }], limit: BOARD_SIZE } });
+    const rows = r.filter((q) => q.document).map((q) => read(q.document)); let rank = rows.findIndex((p) => p.uid === id.uid) + 1; const mine = me ? val(me, b) : 0;
+    if (!rank && mine) { const w = up ? { compositeFilter: { op: 'AND', filters: [more(f, 'GREATER_THAN', 0), more(f, 'LESS_THAN', mine)] } } : more(f, 'GREATER_THAN', mine); const c = await call(':runAggregationQuery', { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'players' }], where: w }, aggregations: [{ alias: 'n', count: {} }] } }); rank = +c[0].result.aggregateFields.n.integerValue + 1; }
+    return boards[b] = { at: Date.now(), rows, rank, mine };
+  }
+  async function report(p) { // 'ok' or 'again' (one report for each name)
+    const [q, r] = await get('players/' + p.uid, 'names/' + p.key); if (!q || !r || q.key !== p.key) return 'ok';
+    try { await commit([put(`reports/${p.key}_${id.uid}`, { who: p.uid }), set('players/' + p.uid, { rep: q.rep + 1 })]); } catch (e) { if (e.code === 409 || e.code === 403) return 'again'; throw e; } p.rep = q.rep + 1; return 'ok';
+  }
+  let owner = null; const isOwner = async () => { if (owner === null) { await token(); owner = !!(await get('admins/' + id.uid))[0]; } return owner; };
+  const reported = async () => (await call(':runQuery', { structuredQuery: { from: [{ collectionId: 'players' }], where: more('rep', 'GREATER_THAN', 0), orderBy: [{ field: { fieldPath: 'rep' }, direction: 'DESCENDING' }], limit: 50 } })).filter((q) => q.document).map((q) => read(q.document));
+  async function judge(p, ok) { await commit(ok ? [set('players/' + p.uid, { rep: 0, ok: true })] : [set('players/' + p.uid, { rep: 0, ok: false, bad: true }), set('names/' + p.key, { uid: 'banned' })]); for (const k in boards) delete boards[k]; }
+  const cover = (p) => { let h = 7; for (const c of p.uid) h = (h * 31 + c.charCodeAt(0)) % 9000; return 'Hero ' + (1000 + h); };
+  const shown = (p) => p.bad || (p.rep >= HIDE_AT && !p.ok) || names.problem(p.name) ? cover(p) : p.name;
+  const hidden = () => store('oqhide') || [];
+  return { on, claim, send, board, report, isOwner, reported, judge, shown, val, hidden, hide: (u) => { store('oqhide', [...hidden().filter((q) => q !== u), u].slice(-300)); }, show: (u) => { store('oqhide', hidden().filter((q) => q !== u)); }, get uid() { return id && id.uid; } };
+})();

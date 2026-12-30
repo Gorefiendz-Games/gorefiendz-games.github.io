@@ -6,13 +6,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function freshState(sex) {
   return {
-    v: 1, sex, gold: 0, hp: 9999, place: 'base', t: now(),
-    sk: { mine: [1, 0], wood: [1, 0], smith: [1, 0], prec: [1, 0], might: [1, 0], guard: [1, 0], vit: [1, 0], cook: [1, 0] },
-    bagSize: 10, bag: [['potion', 2]], bank: [],
+    v: 1, sex, name: '', claimed: 0, cheated: 0, renames: 0, rules: 0, gold: 0, hp: 9999, place: 'base', t: now(),
+    sk: { mine: [1, 0], wood: [1, 0], smith: [1, 0], prec: [1, 0], might: [1, 0], guard: [1, 0], vit: [1, 0], cook: [1, 0], arch: [1, 0], sorc: [1, 0], craft: [1, 0] },
+    bagSize: BAG_START, roomy: 1, bag: [['potion', 2]], bank: [],
     eq: { Chest: 'Chest:s', Legs: 'Legs:s', Boots: 'Boots:s', Hands: 'Hands:s', Weapon: 'Weapon:w', Pickaxe: 'Pickaxe:w', Axe: 'Axe:w' },
-    b: { town: 1, forge: 1, bank: 1, hall: 1, cook: 1 }, up: null,
-    q: { done: [], on: {}, seal: 0 }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], tal: {}, spec: [null, null],
-    feats: {}, stat: { trips: 0, kills: 0, log0: 0, ore0: 0, bars: 0, made: [], far: 0, k: {}, above: 0, close: 0, falls: 0, rare: 0, chests: 0, goldChests: 0, cooked: 0, burnt: 0, gold: 0, purse: 0 }
+    b: { town: 1, forge: 1, bank: 1, hall: 1, cook: 1, work: 1 }, up: null,
+    q: { done: [], on: {}, seal: 0 }, dun: { runs: 0, clears: 0, best: 0, got: {} }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], arrow: [null, null], spell: [null, null], ammo: { arr: null, spl: null }, tal: {}, spec: [null, null],
+    feats: {}, stat: { trips: 0, kills: 0, log0: 0, ore0: 0, bars: 0, made: [], far: 0, k: {}, above: 0, close: 0, falls: 0, rare: 0, chests: 0, goldChests: 0, cooked: 0, burnt: 0, ammo: 0, arch: 0, sorc: 0, gold: 0, purse: 0 }
   };
 }
 let S = null, memorySave = null;
@@ -22,7 +22,7 @@ let beat = Date.now(); // the last moment the game was open
 const FORGE_WHEN_CLOSED = false; // a paid feature could turn this on later
 function pauseForge(ms) {
   if (FORGE_WHEN_CLOSED || !S || ms <= 0) return;
-  S.smelt.concat(S.smith, S.cook).forEach((j) => { if (j) j.start += ms; });
+  S.smelt.concat(S.smith, S.cook, S.arrow, S.spell).forEach((j) => { if (j) j.start += ms; });
 }
 function heartbeat() { if (document.hidden) return; const t = now(), gap = t - beat; if (gap > 4000) pauseForge(gap); beat = t; }
 
@@ -41,6 +41,8 @@ function load() {
     S = Object.assign(f, d, { stat: Object.assign(f.stat, d.stat), sk: Object.assign(f.sk, d.sk), b: Object.assign(f.b, d.b) });
     S.smelt = S.smelt.map((j) => (j && !j.each ? { m: j.m, n: j.n, all: j.n, each: Math.max(1, j.total / j.n), start: j.end - j.total * 1000 } : j)); // saves from the first version
     S.smith = S.smith.map((j) => (j && !j.each ? { m: j.m, slot: j.slot, n: 1, all: 1, each: Math.max(1, j.total), start: j.end - j.total * 1000 } : j)); // from when the anvil made one piece at a time
+    if (!S.ammo || Array.isArray(S.ammo)) S.ammo = { arr: null, spl: null, ...(S.ammo ? { [S.ammo[0].slice(0, 3)]: S.ammo } : {}) }; // from when there was one spot for both
+    if (!d.roomy) S.bagSize = Math.min(35, (d.bagSize || 10) + 10); // bags used to start at 10 slots
     beat = now(); pauseForge(beat - S.t);
     return true;
   } catch (e) { return false; }
@@ -48,6 +50,7 @@ function load() {
 function wipe() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* nothing saved */ } S = null; }
 
 // ---------- Items ----------
+const gearVal = (b, t) => Math.round(b * (1 + 0.6 * t)), bowVal = (t) => Math.ceil(gearVal(5, t) * 0.6); // a bow or staff has 60% of a sword's damage, its arrow or spell brings the rest
 function item(id) {
   const s = S ? S.sex : 'm';
   if (GOODS[id]) { const g = GOODS[id]; return { id, name: g[0], sheet: potHeal(id) ? 'food' : 'goods', x: g[1], y: potHeal(id) ? 2 : 0, type: g[2], sell: g[3], note: g[4], cap: g[2] === 'Potion' ? 5 : g[2] === 'Loot' ? 20 : 1, bankCap: g[2] === 'Potion' ? 20 : g[2] === 'Loot' ? 100 : 1, slot: g[2] === 'Necklace' ? 'Necklace' : null, stat: g[2] === 'Necklace' ? 'Health' : null, val: id === 'pendant' ? 40 : 10 }; }
@@ -57,25 +60,35 @@ function item(id) {
   if (k === 'raw') return { id, name: FOODS[n][0], sheet: 'food', x: n, y: 0, type: 'Resource', sell: SELL_RAW[n], cap: 20, bankCap: 100, note: 'Cook it at the Cookhouse before you can eat it.' };
   if (k === 'eat') return { id, name: FOODS[n][1], sheet: 'food', x: n, y: 1, type: 'Food', sell: SELL_FOOD[n], cap: 20, bankCap: 100, note: 'Heals ' + FOODS[n][2] + ' health at once.' };
   if (k === 'bar') return { id, name: METALS[n] + ' bar', sheet: 'metal', x: 0, y: n, type: 'Resource', sell: SELL_BAR[n], cap: 20, bankCap: 100, note: 'Used for gear and buildings.' };
-  const [slot, m] = id.split(':'), g = GEAR[slot];
-  const base = { id, slot, type: slot, cap: 1, bankCap: 1, note: '' };
+  const z = Math.floor(n / 2), many = (o) => Object.assign({ id, sheet: 'arms', type: 'Resource', cap: 1000, bankCap: 5000 }, o);
+  if (k === 'tip') return many({ name: METALS[n] + ' arrow tips', x: 2, y: n, sell: 0.1 * (n + 1), note: 'Put them on ' + WOODS[z].toLowerCase() + ' shafts at the Workshop to make arrows.' });
+  if (k === 'sha') return many({ name: WOODS[n] + ' shafts', x: n, y: 8, sell: 0.02 * (n + 1), note: 'For ' + METALS[n * 2] + ' and ' + METALS[n * 2 + 1] + ' arrows.' });
+  if (k === 'dus') return many({ name: METALS[n] + ' dust', x: 4, y: n, sell: 0.1 * (n + 1), note: 'Put it on ' + WOODS[z].toLowerCase() + ' paper at the Workshop to make spells.' });
+  if (k === 'pap') return many({ name: WOODS[n] + ' paper', x: 4 + n, y: 8, sell: 0.02 * (n + 1), note: 'For ' + SPELLS[n * 2] + ' and ' + SPELLS[n * 2 + 1] + '.' });
+  if (k === 'arr' || k === 'spl') return many({ name: k === 'arr' ? METALS[n] + ' arrows' : SPELLS[n], x: k === 'arr' ? 3 : 5, y: n, type: 'Ammo', cap: 1e9, bankCap: 1e9, slot: k === 'arr' ? 'Arrows' : 'Spells', tier: n, stat: 'Damage', val: gearVal(5, n) - bowVal(n), sell: 0.15 * (n + 1), note: '' });
+  const [kind, m] = id.split(':'), g = GEAR[kind], slot = kind === 'Bow' || kind === 'Staff' ? 'Weapon' : kind;
+  const base = { id, slot, type: kind, cap: 1, bankCap: 1, note: '' };
   if (m === 's') { const q = { Chest: [s === 'f' ? 'Cloth tunic' : 'Cloth shirt', s === 'f' ? 4 : 3, 2], Legs: ['Cloth trousers', 5, 1], Boots: [s === 'f' ? 'Laced boots' : 'Simple boots', s === 'f' ? 7 : 6, 1], Hands: ['Cloth wraps', 8, 1] }[slot]; return Object.assign(base, { name: q[0], sheet: 'start', x: q[1], y: 0, stat: 'Defense', val: q[2], sell: 1 }); }
   if (m === 'w') { const q = { Weapon: ['Wooden sword', 0, 'Damage', 2], Pickaxe: ['Wooden pickaxe', 1, 'Mining speed', 1], Axe: ['Wooden axe', 2, 'Chopping speed', 1] }[slot]; return Object.assign(base, { name: q[0], sheet: 'start', x: q[1], y: 0, stat: q[2], val: q[3], tier: -1, sell: 1 }); }
+  if (m === 'g') return Object.assign(base, { name: 'Gold Plated ' + g[0], sheet: kind === slot ? 'metal' : 'arms', x: g[5], y: kind === slot ? 8 : 9, stat: g[1], val: kind === slot ? gearVal(g[2], GOLD_TIER) : bowVal(GOLD_TIER), tier: GOLD_TIER, sell: 500, gold: true });
   const t = +m, tool = slot === 'Pickaxe' || slot === 'Axe';
-  return Object.assign(base, { name: METALS[t] + ' ' + g[0], sheet: 'metal', x: g[5], y: t, stat: g[1], val: tool ? TOOL_SPEED[t] : Math.round(g[2] * (1 + 0.6 * t)), tier: t, sell: (g[3] * SELL_BAR[t] * 2 + g[4]) * (Math.floor(t / 2) + 1) });
+  return Object.assign(base, { name: METALS[t] + ' ' + g[0], sheet: kind === slot ? 'metal' : 'arms', x: g[5], y: t, stat: g[1], val: tool ? TOOL_SPEED[t] : kind === slot ? gearVal(g[2], t) : bowVal(t), tier: t, sell: (g[3] * SELL_BAR[t] * 2 + g[4]) * (Math.floor(t / 2) + 1) });
 }
 const fmtStat = (it) => it.stat === 'Mining speed' || it.stat === 'Chopping speed' ? it.val + 'x' : '+' + it.val;
 
+// Arrows and spells each have their own spot, and both stay equipped whatever weapon you hold
+const AMMO_SLOT = { Arrows: 'arr', Spells: 'spl' }, loaded = (id) => { const a = S.ammo[id.slice(0, 3)]; return a && a[0] === id ? a : null; };
 // Lists hold [id, amount] or null.
 const compact = (l) => l.filter(Boolean);
-const bankSize = () => 20 + S.b.bank * 10;
+const bankSize = () => bankSlots(S.b.bank);
 function room(list, size, id, bank) {
   const it = item(id), cap = bank ? it.bankCap : it.cap; let n = (size - compact(list).length) * cap;
   list.forEach((q) => { if (q && q[0] === id) n += cap - q[1]; });
-  return n;
+  return !bank && loaded(id) ? n + AMMO_MAX - loaded(id)[1] : n;
 }
 function addTo(which, id, n) { // returns how many did not fit
   const bank = which === 'bank', size = bank ? bankSize() : S.bagSize, it = item(id), cap = bank ? it.bankCap : it.cap, l = S[which] = compact(S[which]);
+  if (!bank && loaded(id)) { const a = loaded(id), k = Math.min(AMMO_MAX - a[1], n); a[1] += k; n -= k; } // what you have equipped fills up first
   for (const q of l) if (q[0] === id && n > 0) { const k = Math.min(cap - q[1], n); q[1] += k; n -= k; }
   while (n > 0 && l.length < size) { const k = Math.min(cap, n); l.push([id, k]); n -= k; }
   return n;
@@ -91,7 +104,7 @@ const take = (id, n) => takeFrom('bank', id, takeFrom('bag', id, n));
 
 // ---------- Levels ----------
 const xpNeed = (lv, k) => COMBAT.includes(k) ? combatNeed(lv) : craftNeed(lv, k);
-const combatLevel = (s) => Math.floor(COMBAT.reduce((a, k) => a + s.sk[k][0], 0) / 2);
+const combatLevel = (s) => Math.floor((s.sk.prec[0] + s.sk.guard[0] + s.sk.vit[0] + Math.max(...DAMAGE.map((k) => s.sk[k][0]))) / 2);
 const skillName = (k) => SKILLS.find((q) => q[0] === k)[1];
 let onLevel = () => {};
 function gainXp(k, n) {
@@ -119,15 +132,19 @@ function addTalent(id) {
 }
 
 // ---------- Fighting numbers ----------
-const eqVal = (slot) => (S.eq[slot] ? item(S.eq[slot]).val : 0);
-const attack = () => eqVal('Weapon');
+const eqId = (slot) => { const k = AMMO_SLOT[slot]; return k ? (S.ammo[k] ? S.ammo[k][0] : null) : S.eq[slot]; };
+const eqVal = (slot) => (eqId(slot) ? item(eqId(slot)).val : 0);
+const dmgSkill = () => ({ Bow: 'arch', Staff: 'sorc' }[(S.eq.Weapon || '').split(':')[0]] || 'might'), style = () => STYLE[dmgSkill()], twoHands = () => style().range > 0;
+const canTrain = (k) => TRAIN.includes(k) && (!DAMAGE.includes(k) || k === dmgSkill());
+const held = () => S.ammo[style().ammo] || null, ammoOk = () => { const a = held(); return !!(a && a[1] > 0 && canShoot(a[0])); };
+const attack = () => (twoHands() ? (ammoOk() ? eqVal('Weapon') + item(held()[0]).val : eqVal('Weapon') * 0.4) : eqVal('Weapon'));
 const defence = () => Math.round(['Head', 'Chest', 'Legs', 'Hands', 'Boots'].reduce((a, k) => a + eqVal(k), 0) * (1 + 0.06 * rank(13)));
 const maxHp = () => Math.round((50 + 5 * S.sk.vit[0] + eqVal('Necklace')) * (1 + 0.04 * rank(18)));
-// Every attack is a dice roll from 1 up to a max hit. Max hit = weapon and Might only. Precision never changes damage, only the hit or miss roll
-const maxHit = () => Math.max(2, Math.round((2 + attack()) * 1.9 * (1 + 0.04 * (S.sk.might[0] - 1)) * (1 + 0.04 * rank(0))));
+// Every attack is a dice roll from 1 up to a max hit. Max hit = weapon and its skill only. Precision never changes damage, only the hit or miss roll
+const maxHit = () => Math.max(2, Math.round((2 + attack()) * 1.9 * style().hit * (1 + 0.04 * (S.sk[dmgSkill()][0] - 1)) * (1 + 0.04 * rank(0))));
 const MOB_HIT = 2.25, MOB_HP = 1.15; // how hard monsters hit and how much health they have
 const SLOW_HEAL = 0.0015; // share of your health that comes back each second when nothing is chasing you: about 11 minutes from empty to full
-const mobMaxHit = (m) => (3 + m.lv * 1.02) * MOB_HIT * (m.k === 'bear' ? 1.25 : 1); // before Guard, armor and shield
+const mobMaxHit = (m) => (3 + m.lv * 1.02) * MOB_HIT * (m.k === 'bear' ? 1.25 : (m.d.hit || 1) * (m.d.row > 4 || m.d.boss !== undefined ? DUN_HIT : 1)); // before Guard, armor and shield
 const roll = (max) => 1 + Math.floor(Math.random() * Math.max(1, Math.round(max)));
 const critChance = () => 0.05 + 0.03 * rank(2);
 // The three trained skills each do one job:
@@ -138,7 +155,7 @@ const takenScale = () => 100 / (100 + defence() * 5) / (1 + 0.04 * (S.sk.guard[0
 const blockChance = () => (S.eq.Shield ? Math.min(0.6, 0.1 + 0.01 * eqVal('Shield') + 0.04 * rank(11)) : 0); // shields block by themselves
 const blockScale = () => 0.5 - 0.25 * rank(17);
 const dodgeChance = () => 0.03 + 0.04 * rank(20);
-const swingTime = () => 1.1 / (1 + 0.05 * rank(7));
+const swingTime = () => style().swing / (1 + 0.05 * rank(7));
 const toolTier = (slot) => (S.eq[slot] ? item(S.eq[slot]).tier : -2);
 function gatherTime(kind, tier) {
   const slot = kind === 'ore' ? 'Pickaxe' : 'Axe', lv = S.sk[kind === 'ore' ? 'mine' : 'wood'][0];
@@ -155,22 +172,53 @@ function gatherWhy(kind, tier) {
 
 // ---------- Equipping ----------
 function wearNeed(id) { // [skill, level], or null when anyone can wear it
-  const [slot, m] = id.split(':'); if (!GEAR[slot] || !/^\d+$/.test(m || '')) return null;
-  const k = slot === 'Weapon' ? 'might' : slot === 'Pickaxe' ? 'mine' : slot === 'Axe' ? 'wood' : 'guard', lv = METAL_LV[+m];
+  const [slot, m] = id.split(':'); if (!GEAR[slot] || !/^(\d+|g)$/.test(m || '')) return null;
+  const k = slot === 'Weapon' ? 'prec' : slot === 'Bow' ? 'arch' : slot === 'Staff' ? 'sorc' : slot === 'Pickaxe' ? 'mine' : slot === 'Axe' ? 'wood' : 'guard', lv = METAL_LV[m === 'g' ? 1 : +m]; // gold plate is as heavy as the Hardened Copper under it
   return lv > 1 ? [k, lv] : null;
 }
-const needText = (id) => { const w = wearNeed(id); return w ? skillName(w[0]) + ' ' + w[1] : ''; };
+const isAmmo = (id) => /^(arr|spl)\d$/.test(id); // arrows need a bow at least as good as they are, spells a staff
+// the Gold Plated set: five pieces of armor, the weapon, and the shield if your weapon leaves a hand for it
+const goldSlots = () => ['Head', 'Chest', 'Hands', 'Legs', 'Boots', 'Weapon', ...(twoHands() ? [] : ['Shield'])], goldWorn = () => goldSlots().filter((k) => (S.eq[k] || '').endsWith(':g')).length, goldSet = () => goldWorn() === goldSlots().length;
+const zoneOpen = (i) => combatLevel(S) >= ZONES[i][1] && (i !== 1 || S.dun.clears > 0); // Iron Hills also needs the Gatehall finished once
+const dunOpen = () => qDone('guardian');
+const needText = (id) => { if (isAmmo(id)) return METALS[+id[3]] + (id[0] === 'a' ? ' bow' : ' staff') + (id[3] < 7 ? ' or better' : ''); const w = wearNeed(id); return w ? skillName(w[0]) + ' ' + w[1] : ''; };
+const canShoot = (id) => twoHands() && style().ammo === id.slice(0, 3) && item(S.eq.Weapon).tier >= +id[3], canUse = (id) => (isAmmo(id) ? canShoot(id) : canWear(id)); // ammo can always be equipped, but a weak bow can't shoot good arrows
 const canWear = (id) => { const w = wearNeed(id); return !w || S.sk[w[0]][0] >= w[1]; };
+function loadAmmo(id) { // false = no room in the bag for what was there
+  const k = id.slice(0, 3), o = S.ammo[k], n = Math.min(AMMO_MAX, countIn('bag', id)), keep = JSON.stringify([S.bag, S.ammo]); takeFrom('bag', id, n); S.ammo[k] = [id, n];
+  if (o && o[1] && addTo('bag', o[0], o[1])) { [S.bag, S.ammo] = JSON.parse(keep); return false; } return true;
+}
+function loadBest() { const best = S.bag.map((b) => b && b[0]).filter((b) => b && isAmmo(b) && canShoot(b)).sort().pop(); return !!best && loadAmmo(best); } // the best in your bag that this weapon can use
 function equipFromBag(i) {
   const q = S.bag[i]; if (!q) return '';
-  const it = item(q[0]); if (!it.slot) return ''; if (!canWear(q[0])) return 'Needs ' + needText(q[0]) + ' to use this';
-  const old = S.eq[it.slot]; S.eq[it.slot] = q[0];
-  if (old) S.bag[i] = [old, 1]; else S.bag.splice(i, 1);
-  S.hp = Math.min(S.hp, maxHp()); return it.name + ' equipped';
+  const id = q[0], it = item(id); if (!it.slot) return ''; if (!canWear(id)) return 'Needs ' + needText(id) + ' to use this';
+  if (it.slot === 'Shield' && twoHands()) return 'You need both hands for your ' + style().weapon;
+  const was = JSON.stringify([S.bag, S.eq, S.ammo]), full = () => { [S.bag, S.eq, S.ammo] = JSON.parse(was); return 'Your bag is full. Make some room first'; };
+  if (isAmmo(id)) return loadAmmo(id) ? it.name + ' equipped' : full();
+  const old = S.eq[it.slot]; S.eq[it.slot] = id; if (old) S.bag[i] = [old, 1]; else S.bag.splice(i, 1);
+  if (it.slot === 'Weapon') { // bows and staffs need both hands: the shield goes in your bag, and comes back with your next sword
+    if (twoHands()) {
+      if (S.eq.Shield) { if (addTo('bag', S.eq.Shield, 1)) return full(); S.shield = S.eq.Shield; S.eq.Shield = null; }
+      if (!ammoOk()) loadBest();
+    } else if (!S.eq.Shield && S.shield) { const k = S.bag.findIndex((b) => b && b[0] === S.shield); if (k >= 0) { S.bag.splice(k, 1); S.eq.Shield = S.shield; } S.shield = null; }
+    trainFix();
+  }
+  S.hp = Math.min(S.hp, maxHp()); return it.name + ' equipped' + (twoHands() && it.slot === 'Weapon' && !ammoOk() ? (held() && held()[1] ? '. Your ' + style().out + ' need a better ' + style().weapon : '. You need ' + style().out) : '');
 }
+// Straight from the Bank: what you had on goes to the Bank in its place
+function equipFromBank(i) {
+  const q = S.bank[i]; if (!q) return ''; const [id, n] = q, was = JSON.stringify([S.bag, S.bank, S.eq, S.ammo, S.shield, S.train]), slot = item(id).slot, old = eqId(slot);
+  S.bank.splice(i, 1); S.bag = compact(S.bag); S.bag.push([id, n]); const msg = equipFromBag(S.bag.length - 1);
+  if (eqId(slot) === id && old && old !== id && !isAmmo(id)) { const k = S.bag.map((b) => b && b[0]).lastIndexOf(old); if (k >= 0 && !addTo('bank', old, 1)) S.bag.splice(k, 1); }
+  if (eqId(slot) !== id || compact(S.bag).length > S.bagSize) { [S.bag, S.bank, S.eq, S.ammo, S.shield, S.train] = JSON.parse(was); return eqId(slot) === id ? 'You already have this on' : / equipped/.test(msg) ? 'Your bag is full. Make some room first' : msg; }
+  return msg;
+}
+const trainFix = () => { if (DAMAGE.includes(S.train)) S.train = dmgSkill(); }; // damage training follows the weapon in your hand
 function takeOff(slot) {
-  if (!S.eq[slot]) return ''; if (room(S.bag, S.bagSize, S.eq[slot]) < 1) return 'Bag is full';
-  addTo('bag', S.eq[slot], 1); const n = item(S.eq[slot]).name; S.eq[slot] = null; S.hp = Math.min(S.hp, maxHp()); return n + ' taken off';
+  const id = eqId(slot); if (!id) return '';
+  if (AMMO_SLOT[slot]) { const k = AMMO_SLOT[slot], a = S.ammo[k]; S.ammo[k] = null; if (a[1] && room(S.bag, S.bagSize, id) < a[1]) { S.ammo[k] = a; return 'Bag is full'; } addTo('bag', id, a[1]); return item(id).name + ' taken off'; }
+  if (room(S.bag, S.bagSize, id) < 1) return 'Bag is full';
+  addTo('bag', id, 1); S.eq[slot] = null; trainFix(); S.hp = Math.min(S.hp, maxHp()); return item(id).name + ' taken off';
 }
 
 // ---------- Forge ----------
@@ -188,18 +236,29 @@ function smithNeed(m, slot) {
   const q = GEAR[slot], n = [['bar' + m, q[3] * g]]; if (q[4]) n.push(['log' + t, q[4] * g]); return n;
 }
 const canPay = (need, n = 1) => need.every(([id, c]) => count(id) >= c * n);
-const maxBatch = (m) => Math.min(MAX_BATCH, ...smeltNeed(m).map(([id, c]) => Math.floor(count(id) / c)));
+const maxBatch = (m) => Math.min(jobRoom('smelt', m), ...smeltNeed(m).map(([id, c]) => Math.floor(count(id) / c)));
 const smeltSecs = (m) => Math.round(SMELT_MIN[m] * 60 * forgeSpeed());
 const smithSecs = (m, slot) => Math.round(SMITH_MIN[m] * 60 * smithNeed(m, slot)[0][1] * forgeSpeed());
-const freeSlot = (kind) => { for (let i = 0; i < jobSlots(); i++) if (!S[kind][i]) return i; return -1; };
-function startSmelt(m, n) {
-  const i = freeSlot('smelt'); if (metalWhy(m) || i < 0 || n < 1 || !canPay(smeltNeed(m), n)) return false;
-  smeltNeed(m).forEach(([id, c]) => take(id, c * n)); S.smelt[i] = { m, n, all: n, each: smeltSecs(m), start: now() }; return true;
+// Where new work goes: an empty place first, otherwise the queue already making the same thing (the shorter one). -1 = busy with something else
+function jobPlace(kind, m, slot) {
+  const max = kind === 'cook' ? fires() : BENCH[kind] ? 2 : jobSlots(); for (let i = 0; i < max; i++) if (!S[kind][i]) return i;
+  let b = -1; if (slot !== 'Bag') for (let i = 0; i < max; i++) { const j = S[kind][i]; if (j.m === m && j.slot === slot && (b < 0 || j.n < S[kind][b].n)) b = i; } return b;
 }
-const maxSmith = (m, slot) => Math.min(slot === 'Bag' ? 1 : MAX_BATCH, ...smithNeed(m, slot).map(([id, c]) => Math.floor(count(id) / c)));
+const jobAdds = (kind, m, slot) => { const i = jobPlace(kind, m, slot); return i >= 0 && !!S[kind][i]; }; // true = it joins a queue
+const jobRoom = (kind, m, slot) => { const i = jobPlace(kind, m, slot), cap = kind === 'cook' ? 50 : MAX_BATCH; return i < 0 ? 0 : S[kind][i] ? cap - S[kind][i].n : cap; };
+function addJob(kind, m, n, each, slot) {
+  const i = jobPlace(kind, m, slot), j = S[kind][i]; if (!j) { S[kind][i] = { m, n, all: n, each, start: now() }; if (slot) S[kind][i].slot = slot; return; }
+  if (doneBars(j) >= j.n) j.start = now() - j.n * j.each * 1000; // everything was finished and waiting: the new ones start now
+  j.n += n; j.all = j.n;
+}
+function startSmelt(m, n) {
+  if (metalWhy(m) || n < 1 || n > maxBatch(m)) return false;
+  smeltNeed(m).forEach(([id, c]) => take(id, c * n)); addJob('smelt', m, n, smeltSecs(m)); return true;
+}
+const maxSmith = (m, slot) => Math.min(slot === 'Bag' ? 1 : MAX_BATCH, jobRoom('smith', m, slot), ...smithNeed(m, slot).map(([id, c]) => Math.floor(count(id) / c)));
 function startSmith(m, slot, n = 1) {
-  const i = freeSlot('smith'); if (metalWhy(m) || i < 0 || n < 1 || n > maxSmith(m, slot)) return false;
-  smithNeed(m, slot).forEach(([id, c]) => take(id, c * n)); S.smith[i] = { m, slot, n, all: n, each: smithSecs(m, slot), start: now() }; return true;
+  if (metalWhy(m) || n < 1 || n > maxSmith(m, slot)) return false;
+  smithNeed(m, slot).forEach(([id, c]) => take(id, c * n)); addJob('smith', m, n, smithSecs(m, slot), slot); return true;
 }
 const jobName = (j) => j.slot ? (j.slot === 'Bag' ? BAG_SIZES[j.m] + '-slot bag' : METALS[j.m] + ' ' + GEAR[j.slot][0]) : METALS[j.m] + ' bars';
 // A batch finishes one bar or one piece of gear at a time. j.n = how many are still in there, j.start = when the next one began
@@ -207,7 +266,7 @@ const doneBars = (j) => clamp(Math.floor((now() - j.start) / (j.each * 1000)), 0
 const nextBar = (j) => j.start + (doneBars(j) + 1) * j.each * 1000;
 const readyCount = () => S.smelt.concat(S.smith).reduce((a, j) => a + (j ? doneBars(j) : 0), 0);
 function collect(kind, i) {
-  if (kind === 'cook') return takeFood(i);
+  if (kind === 'cook') return takeFood(i); if (BENCH[kind]) return takeMade(kind, i);
   const j = S[kind][i]; if (!j || doneBars(j) < 1) return '';
   const g = Math.floor(j.m / 2) + 1;
   if (kind === 'smelt') {
@@ -226,18 +285,34 @@ const jobsReady = () => readyCount() > 0;
 const cookSpeed = () => (S.b.cook >= 10 ? 0.5 : 1 - 0.05 * (S.b.cook - 1)), fires = () => (S.b.cook >= 5 ? 2 : 1);
 const foodWhy = (m) => (S.b.cook < COOK_REQ[m] ? 'Needs Cookhouse level ' + COOK_REQ[m] + '.' : S.sk.cook[0] < METAL_LV[m] ? 'Needs Cooking level ' + METAL_LV[m] + '.' : '');
 const burnChance = (m) => (S.sk.cook[0] >= MAX_SKILL ? 0 : clamp(0.3 - 0.03 * (S.sk.cook[0] - METAL_LV[m]), 0, 0.3)); // none left 10 levels after you learn it, and never at the max level
-const fuelLog = (m) => 'log' + Math.floor(m / 2), maxCook = (m) => Math.min(50, count('raw' + m), count(fuelLog(m)) * FOOD_PER_LOG);
-const freeFire = () => { for (let i = 0; i < fires(); i++) if (!S.cook[i]) return i; return -1; };
+const fuelLog = (m) => 'log' + Math.floor(m / 2), maxCook = (m) => Math.min(jobRoom('cook', m), count('raw' + m), count(fuelLog(m)) * FOOD_PER_LOG);
 const cookReady = () => S.cook.reduce((a, j) => a + (j ? doneBars(j) : 0), 0);
 function startCook(m, n) {
-  const i = freeFire(); if (foodWhy(m) || i < 0 || n < 1 || n > maxCook(m)) return false;
-  take('raw' + m, n); take(fuelLog(m), Math.ceil(n / FOOD_PER_LOG)); S.cook[i] = { m, n, all: n, each: FOODS[m][3] * cookSpeed(), start: now() }; return true;
+  if (foodWhy(m) || n < 1 || n > maxCook(m)) return false;
+  take('raw' + m, n); take(fuelLog(m), Math.ceil(n / FOOD_PER_LOG)); addJob('cook', m, n, FOODS[m][3] * cookSpeed()); return true;
 }
 function takeFood(i) {
   const j = S.cook[i]; if (!j || doneBars(j) < 1) return ''; const d = doneBars(j), chance = S.tut ? 0 : burnChance(j.m); let ok = 0, bad = 0;
   while (ok + bad < d && room(S.bag, S.bagSize, 'eat' + j.m) > 0) { if (Math.random() < chance) bad++; else { ok++; addTo('bag', 'eat' + j.m, 1); } }
   const k = ok + bad; if (!k) return 'Bag is full. Make some room first.'; S.stat.cooked += ok; S.stat.burnt += bad; gainXp('cook', k * FOODS[j.m][4]);
   j.n -= k; j.start += k * j.each * 1000; if (j.n < 1) S.cook[i] = null; return '+' + ok + ' ' + FOODS[j.m][1] + (bad ? ', ' + bad + ' burnt' : '') + (k < d ? '. Bag is full' : '');
+}
+// ---------- The Workshop: an arrow bench and a spell bench, two jobs on each. Jobs count in packs of 100 ----------
+const workSpeed = () => (S.b.work >= 10 ? 0.3 : 1 - 0.05 * (S.b.work - 1) - (S.b.work >= 5 ? 0.15 : 0)), byWood = (p) => p === 'sha' || p === 'pap', craftTier = (p, m) => (byWood(p) ? m * 2 : m);
+const craftWhy = (p, m) => { const t = craftTier(p, m); return S.b.work < FORGE_REQ[t] ? 'Needs Workshop level ' + FORGE_REQ[t] + '.' : S.sk.craft[0] < METAL_LV[t] ? 'Needs Crafting level ' + METAL_LV[t] + '.' : ''; };
+const packSecs = (p, m) => CRAFT_SEC[craftTier(p, m)] * (byWood(p) ? 0.7 : 1), makeSecs = (p, m) => Math.round(packSecs(p, m) * workSpeed());
+function makeNeed(p, m) { // for one pack
+  const w = Math.floor(m / 2); return { tip: [['bar' + m, 1]], dus: [['bar' + m, 1]], sha: [['log' + m, 1]], pap: [['log' + m, 1]], arr: [['tip' + m, PACK], ['sha' + w, PACK]], spl: [['dus' + m, PACK], ['pap' + w, PACK]] }[p];
+}
+const benchOf = (p) => (BENCH.arrow.includes(p) ? 'arrow' : 'spell'), maxMake = (p, m) => Math.min(jobRoom(benchOf(p), m, p), ...makeNeed(p, m).map(([id, c]) => Math.floor(count(id) / c)));
+const madeReady = (k) => (k ? S[k] : S.arrow.concat(S.spell)).reduce((a, j) => a + (j ? doneBars(j) * PACK : 0), 0);
+function startMake(p, m, n) {
+  if (craftWhy(p, m) || n < 1 || n > maxMake(p, m)) return false; makeNeed(p, m).forEach(([id, c]) => take(id, c * n)); addJob(benchOf(p), m, n, makeSecs(p, m), p); return true;
+}
+function takeMade(kind, i) {
+  const j = S[kind][i]; if (!j || doneBars(j) < 1) return ''; const id = j.slot + j.m, d = doneBars(j), got = Math.min(d, Math.floor(room(S.bag, S.bagSize, id) / PACK)); if (!got) return 'Bag is full. Make some room first.';
+  addTo('bag', id, got * PACK); if (isAmmo(id)) S.stat.ammo += got * PACK; gainXp('craft', got * packSecs(j.slot, j.m) / 60 * CRAFT_XP[craftTier(j.slot, j.m)]);
+  j.n -= got; j.start += got * j.each * 1000; if (j.n < 1) S[kind][i] = null; return '+' + got * PACK + ' ' + item(id).name + (got < d ? '. Bag is full' : '');
 }
 // The food or potion to use now: the smallest one that is enough, or the biggest you carry
 function bestHeal(list) { const l = list.filter(([id]) => countIn('bag', id)), miss = maxHp() - S.hp; return l.length ? (l.find(([, h]) => h >= miss) || l[l.length - 1])[0] : null; }
@@ -286,7 +361,7 @@ function emptyChest(o) {
 // What comes back: everything for the pieces that are not finished yet. A log that is already burning under food is gone
 function jobRefund(kind, j) {
   const n = j.n - doneBars(j); if (kind === 'cook') return [['raw' + j.m, n], [fuelLog(j.m), Math.floor(n / FOOD_PER_LOG)]].filter((q) => q[1] > 0);
-  return (kind === 'smelt' ? smeltNeed(j.m) : smithNeed(j.m, j.slot)).map(([id, c]) => [id, c * n]);
+  return (BENCH[kind] ? makeNeed(j.slot, j.m) : kind === 'smelt' ? smeltNeed(j.m) : smithNeed(j.m, j.slot)).map(([id, c]) => [id, c * n]);
 }
 function cancelJob(kind, i) {
   if (!S[kind][i]) return ''; if (doneBars(S[kind][i])) collect(kind, i); const j = S[kind][i]; if (!j) return 'It was already finished';

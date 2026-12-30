@@ -3,6 +3,7 @@
 // S.tut = { i: step, c: a count from when the step began } while it runs. S.tutDone = its reward was given.
 const near = (list) => list.reduce((b, o) => { const d = Math.hypot(o.x - Z.p.x, (o.y - Z.p.y) * 1.3); return !b || d < b.d ? { o, d } : b; }, null);
 const nodeNear = (k) => { const q = near(Z.nodes.filter((n) => n.kind === k && n.left > 0)); return q && q.o; };
+const meatPile = () => { const q = near(Z.drops.filter((d) => !d.got && d.items.some((i) => i[0] === 'raw0'))); return q && q.o; };
 const ofBag = () => potCount();
 const TUT = [
   { zone: 1, text: () => '', done: () => ui.screen === 'zone' },
@@ -10,8 +11,9 @@ const TUT = [
   { zone: 1, text: (t) => `Tap a tree to chop it. Oak logs: ${Math.min(4, S.stat.log0 - t.c)} / 4`, from: () => S.stat.log0, at: () => nodeNear('log'), done: (t) => S.stat.log0 - t.c >= 4 },
   { zone: 1, text: (t) => `Tap a rock with orange spots to mine it. Copper ore: ${Math.min(4, S.stat.ore0 - t.c)} / 4`, from: () => S.stat.ore0, at: () => nodeNear('ore'), done: (t) => S.stat.ore0 - t.c >= 4 },
   { zone: 1, text: () => 'People with a ! have quests. Tap Bram to talk', at: () => NPCS.bram, inModal: () => (qOpen(quest('fence')) ? ['[data-a="accept:fence"]', '[data-a="quest:fence"]'] : ['.talk [data-a="close"]']), done: () => !qOpen(quest('fence')) && !ui.modal },
-  { zone: 1, text: () => 'Tap Skills to pick what your fights level up', from: () => S.train, ring: '[data-p="skills"]', inPage: (t) => (S.train !== t.c ? '[data-a="close"]' : TRAIN.includes(SKILLS[ui.v.skill][0]) && SKILLS[ui.v.skill][0] !== S.train ? '[data-a^="train:"]' : `[data-a="skill:${S.train === 'guard' ? 4 : 5}"]`), done: (t) => S.train !== t.c && !ui.page },
+  { zone: 1, text: () => 'Tap Skills to pick what your fights level up', from: () => S.train, ring: '[data-p="skills"]', inPage: (t) => (S.train !== t.c ? '[data-a="close"]' : canTrain(SKILLS[ui.v.skill][0]) && SKILLS[ui.v.skill][0] !== S.train ? '[data-a^="train:"]' : `[data-a="skill:${S.train === 'guard' ? 4 : 5}"]`), done: (t) => S.train !== t.c && !ui.page },
   { zone: 1, text: () => S.hp < maxHp() * 0.45 && ofBag() ? 'Low on health! Tap the potion in the corner' : Z.p.act && Z.p.act.k === 'fight' ? 'Good! Your hero keeps fighting on their own' : 'Tap a boar to fight it', from: () => S.stat.kills, ring: () => (S.hp < maxHp() * 0.45 && ofBag() ? '[data-p^="use:"]' : ''), at: () => { if (Z.p.act && Z.p.act.k === 'fight') return null; const q = near(Z.mobs.filter((m) => m.st !== 'dead' && m.k === 'boar' && !m.elite && m.lv <= Math.max(2, combatLevel(S)))); return q && q.o; }, done: (t) => S.stat.kills > t.c },
+  { zone: 1, text: () => 'Monsters leave their loot behind. Tap the pile', at: () => meatPile(), inModal: () => ['[data-a="take:all"]'], done: () => !meatPile() && !ui.modal },
   { zone: 1, text: () => 'Health comes back very slowly. Tap the potion to heal', from: () => ofBag(), ring: '[data-p^="use:"]', done: (t) => S.hp >= maxHp() || !ofBag() || ofBag() < t.c },
   { text: () => 'Time to head home. Tap Base', ring: '[data-p="home"]', done: () => ui.screen !== 'zone' },
   { text: () => 'You got raw meat. Tap the Cookhouse, then tap Enter', base: 1, ring: () => (ui.sel === 'cook' ? '[data-a="go:cookhouse"]' : '[data-a="bld:cookhouse"]'), done: () => ui.screen === 'cookhouse' || (!S.cook.some(Boolean) && maxCook(0) < 1) },
@@ -62,7 +64,7 @@ const tut = {
   },
   // a big arrow over the tree, rock, monster or person, or at the screen's edge when it is out of sight
   draw(c, X, Y, time) {
-    const o = this.world; if (!o || !S.tut) return; const x = o.x - X, y = o.y - Y - (o.kind === 'log' ? 74 : o.kind === 'ore' ? 44 : 96), u = Math.round(Math.sin(time * 6) * 4), out = x < 30 || x > VW - 30 || y < 104 || (x > 520 && y > 215) || o.y - Y > VH - 20;
+    const o = this.world; if (!o || !S.tut) return; const x = o.x - X, y = o.y - Y - (o.items ? 40 : o.kind === 'log' ? 74 : o.kind === 'ore' ? 44 : 96), u = Math.round(Math.sin(time * 6) * 4), out = x < 30 || x > VW - 30 || y < 104 || (x > 520 && y > 215) || o.y - Y > VH - 20;
     const ax = clamp(x, 34, VW - 34), ay = clamp(out ? o.y - Y - 20 : y, 124, ax > 520 ? 215 : VH - 110); /* stays clear of the buttons */ let dx = 0, dy = 1; if (out) { const l = Math.hypot(o.x - X - ax, o.y - Y - ay) || 1; dx = (o.x - X - ax) / l; dy = (o.y - Y - ay) / l; }
     c.save(); c.translate(Math.round(ax + dx * u), Math.round(ay + dy * u)); c.rotate(Math.atan2(dy, dx) - Math.PI / 2); c.beginPath(); for (const [i, j] of [[-6, -20], [6, -20], [6, -4], [16, -4], [0, 14], [-16, -4], [-6, -4]]) c.lineTo(i, j); c.closePath(); c.lineJoin = 'miter'; c.lineWidth = 6; c.strokeStyle = '#0f0c1a'; c.stroke(); c.fillStyle = '#ffd050'; c.fill(); c.restore();
   }
