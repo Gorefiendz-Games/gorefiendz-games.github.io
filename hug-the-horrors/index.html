@@ -19,6 +19,14 @@ body{color-scheme:light;margin:0;background:var(--wall);color:var(--ink);font:60
 body.r2{--wall:#5fc3cf;--wall2:#2f97a8;--bone:#eefaf0;--slab:#bfe3dc;--dip:#93c6bf;--k1:#d6ece4;--k2:#c6e1d9}
 body.r3{--wall:#f0b04a;--wall2:#b9742f;--bone:#fdf3e0;--slab:#eed3a6;--dip:#d3b07a;--k1:#f3e2c2;--k2:#e9d2a8}
 body.r4{--wall:#2f2b6b;--wall2:#4a3f94;--bone:#eef0ff;--slab:#cfd3f2;--dip:#a9aedd;--k1:#e0e3f8;--k2:#d2d6f1}
+body.g1{--slab:#f8df95;--dip:#dcb648;--bone:#fff8df;--k1:#fbeec2;--k2:#f4e2a4;--acid:#ffd84a}
+body.g2{--slab:#bdb6ea;--dip:#9389d3;--bone:#e8e5fb;--k1:#d9d5f5;--k2:#cac4ef;--acid:#8ff5df}
+body.g2.r1{--wall:#a4577f;--wall2:#7c3b62}body.g2.r2{--wall:#2f8391;--wall2:#1d5c69}body.g2.r3{--wall:#a8702a;--wall2:#7a4b1c}body.g2.r4{--wall:#1b1845;--wall2:#30286a}
+.g2 header{color:#fff}.g2 .ic{color:var(--ink)}
+.c b.sb{background:#ffd84a;color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.st{position:absolute;left:1px;top:0;display:flex}.st svg{width:17px;height:17px;margin-right:-4px;display:block}
+.jobs{display:grid;gap:10px;text-align:left}.jobs div{display:grid;grid-template-columns:1fr auto;gap:2px 8px}.jobs p{grid-column:1/-1;height:16px;border-radius:9px;border:3px solid var(--ink);background:linear-gradient(var(--teal) 0 0) 0/var(--w) 100% no-repeat #fff}
+.pg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0}.pg button{min-height:44px;border-radius:12px;border:3px solid var(--ink);background:#fff;font-size:15px;font-weight:800}.pg [aria-pressed=true]{background:var(--acid)}.fl{margin-top:20px;font-size:21px}
 .r4 header{color:#fff}.r4 .ic{color:var(--ink)}
 .ht{width:30px;height:30px;vertical-align:-7px}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
@@ -50,7 +58,7 @@ header>div{flex:1}
 <header>
   <div><div id="cash">0</div><div id="rate"></div></div>
   <button class="ic" id="cal" aria-label="Daily rewards"><svg viewBox="0 0 24 24" stroke="#2d1633" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h18v16H3Z" fill="#fff"/><path d="M3 5h18v5H3Z" fill="#d93a5b"/><path d="M8 2v5M16 2v5M8 15.500l3 3 5-5" fill="none"/></svg><i hidden></i></button>
-  <button class="ic" id="snd" aria-label="Sound"></button>
+  <button class="ic" id="job" aria-label="Today's jobs"><svg viewBox="0 0 24 24" stroke="#2d1633" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h16v18H4Z" fill="#fff"/><path d="M9 2h6v4H9Z" fill="#3fb6a8"/><path d="M8 11.500l1.500 1.500 2.500-3M8 17l1.500 1.500 2.500-3M15 12h2M15 17.500h2" fill="none" stroke-width="2.200"/></svg><i hidden></i></button>
   <button class="ic" id="set" aria-label="Your numbers, feedback and reset"><svg viewBox="0 0 24 24" fill="none" stroke="#2d1633" stroke-width="3" stroke-linecap="round"><path d="M4 20V12M12 20V4M20 20V9"/></svg></button>
 </header>
 
@@ -232,21 +240,22 @@ nav i{position:absolute;top:8px;margin-left:5px;width:11px;height:11px;border-ra
 <script>
 {
 /* preview: pretend ads and test shortcuts. test: bonuses are free, no shortcuts (the Android test build) */
-const MODE='test',PRE=MODE=='preview',VER='0.1';
+const MODE='test',PRE=MODE=='preview',VER='0.2';
 const APP=window.HugApp;                          // the Android app's save and status bar bridge
 /*ECON*/
 const N=12, SLOTS=20;
 const inc=t=>0.5*Math.pow(2.1,t-1);                 // money per second for a creature of level t
-let K=1,KE=1,HK=1;                                   // room difficulty: costs, egg time (setRoom)
+let K=1,KE=1,HK=1,EB=5000,EG=40,ST=1;                                   // room difficulty: costs, egg time (setRoom)
 const eggCost=(e,n)=>Math.ceil(KE*10*Math.pow(4,e-1)*Math.pow(1.22,n));
 const UP={
- egg:{max:8,cost:l=>K*5000*Math.pow(40,l),need:l=>l+6},
+ egg:{get max(){return N*ST-4},cost:l=>EB*Math.pow(EG,l),need:l=>l+6},
  speed:{max:10,cost:l=>K*150*Math.pow(9,l)},
  slot:{max:10,cost:l=>K*100*Math.pow(8,l)},
  pay:{max:20,cost:l=>K*200*Math.pow(9,l)},
  store:{max:6,cost:l=>K*400*Math.pow(8,l)}
 };
 const hatchTime=l=>HK*20*Math.pow(.92,l);
+const top=()=>N*ST-ST+1;                          // first level of the floor's last creature. ST = levels (stars) per creature
 const payMul=l=>1+.2*l;
 /*END*/
 
@@ -363,13 +372,26 @@ const M4=[
 ['Hugmungus','Wants to hug the whole planet. Can.',
  P('M22 52Q-4 44 4 14q8-6 12 2 0 16 16 18ZM78 52q26-8 18-38-8-6-12 2 0 16-16 18Z','#4f46b8')+P('M4 14l-3-8 7 3 3-7 4 7 6-1-4 8ZM96 14l3-8-7 3-3-7-4 7-6-1 4 8Z','#ffd84a',2.4)+P('M50 14c28 0 40 20 40 44S72 94 50 94 10 82 10 58s12-44 40-44Z','#5f55d6')+H('M19 52q3-18 15-26')+[[24,72],[76,74],[80,48],[62,24],[20,44]].map(q=>`<path d="M${q[0]} ${q[1]-4}l1.500 2.500 2.500 1.500-2.500 1.500-1.500 2.500-1.500-2.500-2.500-1.500 2.500-1.500Z" fill="#ffd84a"/>`).join('')+E(36,44,11,1,1)+E(64,44,11,-1,1)+E(50,28,7,0,1)+P('M30 60q20 10 40 0-2 20-20 20T30 60Z','#2d1633')+P('M34 62l4 7 4-6ZM66 62l-4 7-4-6Z','#fff',1.8)+P('M50 78q-9-6-6-11 4-3 6 1 2-4 6-1 3 5-6 11Z','#f2603f',1.8)+C(26,58)+C(74,58)+S('M58 88q12-1 20-9')]
 ];
-/* k: upgrade costs, ke: egg costs, hk: free egg time */
+/* Twelve floors: 4 places, each plain, then golden, then midnight (g).
+   s: levels per creature, k: upgrade costs, ke: egg costs, hk: free egg time, eb/eg: Better eggs price and growth.
+   Worked out by simulation: about 180 days at an hour a day with every bonus. */
 const ROOMS=[
- {name:'The pink lab',m:M,k:1,ke:1,hk:1,hearts:4},
- {name:'The flooded cellar',m:M2,k:8,ke:8,hk:1.9,hearts:8,note:'Eggs take longer and everything costs more down here, but these ones leave twice the hearts.',go:'Wade in'},
- {name:'The haunted attic',m:M3,k:60,ke:15,hk:3.4,hearts:16,note:'Something up here has been waiting a long time. It is slower work, but worth 16 hearts.',go:'Climb the ladder'},
- {name:'The rooftop',m:M4,k:600,ke:30,hk:6.5,hearts:32,note:'The top floor, under the stars. The hardest one yet, and worth 32 hearts.',go:'Step outside'}
+ {name:"The pink lab",m:M,g:0,s:1,k:1,ke:1,hk:1,eb:5000,eg:40,hearts:4,note:"",go:""},
+ {name:"The flooded cellar",m:M2,g:0,s:2,k:7,ke:7,hk:2,eb:70000000,eg:1.61,hearts:8,note:"It is wetter down here, and creatures must grow a star before they change into the next one. These ones leave twice the hearts.",go:"Wade in"},
+ {name:"The haunted attic",m:M3,g:0,s:2,k:16,ke:16,hk:3,eb:160000000,eg:2.18,hearts:16,note:"Something up here has been waiting a long time. It is slower work, but worth 16 hearts.",go:"Climb the ladder"},
+ {name:"The rooftop",m:M4,g:0,s:2,k:39,ke:39,hk:4,eb:390000000,eg:2.47,hearts:32,note:"The top floor, under the stars. The hardest one yet, and worth 32 hearts.",go:"Step outside"},
+ {name:"The golden lab",m:M,g:1,s:2,k:90,ke:90,hk:5,eb:900000000,eg:2.3,hearts:40,note:"Something in the incubator has turned to gold. Every creature has a golden twin, and now and then an egg hatches two levels higher.",go:"Go for gold"},
+ {name:"The golden cellar",m:M2,g:1,s:2,k:144,ke:144,hk:5,eb:1440000000,eg:2.42,hearts:50,note:"Even the puddles are shiny. Twelve golden sea creatures to find.",go:"Dive in"},
+ {name:"The golden attic",m:M3,g:1,s:2,k:210,ke:210,hk:5,eb:2100000000,eg:2.47,hearts:60,note:"Real treasure, at last, and it bites. Twelve golden ghosts and oddities to find.",go:"Dig for treasure"},
+ {name:"The golden rooftop",m:M4,g:1,s:2,k:283,ke:283,hk:5,eb:2830000000,eg:2.54,hearts:80,note:"The whole sky has turned gold. Finish this one and night falls for good.",go:"Reach up"},
+ {name:"The midnight lab",m:M,g:2,s:3,k:377,ke:377,hk:5,eb:3770000000,eg:2.3,hearts:100,note:"The lights are out, but the creatures glow. They need two stars each, and now and then a merge jumps an extra level.",go:"Feel your way in"},
+ {name:"The midnight cellar",m:M2,g:2,s:3,k:493,ke:493,hk:5,eb:4930000000,eg:2.33,hearts:120,note:"Something bright is moving under the water. Twelve glowing sea creatures to find.",go:"Hold your breath"},
+ {name:"The midnight attic",m:M3,g:2,s:3,k:629,ke:629,hk:5,eb:6290000000,eg:2.34,hearts:150,note:"The ghosts have never looked better. Twelve glowing oddities to find.",go:"Light a candle"},
+ {name:"The midnight rooftop",m:M4,g:2,s:3,k:794,ke:794,hk:5,eb:7940000000,eg:2.4,hearts:200,note:"The very last floor. Hugmungus is waiting, and he has saved you a hug.",go:"Go to him"}
 ];
+/* golden and midnight twins: the same drawing on a new colour ramp, outline and eyes untouched */
+const RAMP=[0,['#5a2e08','#a8620f','#e8a317','#ffd84a','#fff3b8'],['#1b0f3d','#33258c','#5f50e6','#8fb0ff','#b9fff0']];
+const tint=(svg,g)=>g?svg.replace(/#[0-9a-f]{6}/gi,c=>{if(c==I)return c;const n=parseInt(c.slice(1),16),l=((n>>16)*.3+(n>>8&255)*.59+(n&255)*.11)/255;return RAMP[g][Math.min(4,Math.floor(Math.pow(l,1.15)*5))]})+(g==1?'<path d="M84 8l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#fff"/>':'<circle cx="86" cy="18" r="3.500" fill="#b9fff0"/><circle cx="12" cy="26" r="2.500" fill="#b9fff0"/><circle cx="92" cy="34" r="2" fill="#fff"/>'):svg;
 const PETS=[
 ['Mothball','Ate your coat. Sorry about your coat.',
  P('M44 46Q10 8 6 36q0 18 22 24-12 14 0 22 12 2 20-18ZM56 46Q90 8 94 36q0 18-22 24 12 14 0 22-12 2-20-18Z','#cfc6ff')+`<circle cx="20" cy="38" r="6" fill="#d93a5b"/><circle cx="80" cy="38" r="6" fill="#d93a5b"/>`+L('M42 30Q36 12 24 12M58 30q6-18 18-18')+P('M50 26c14 0 20 10 20 22 0 20-8 40-20 40S30 68 30 48c0-12 6-22 20-22Z','#fff1dc')+E(41,45,9,1,1)+E(60,45,9,-1,1)+L('M46 57q4 4 8 0')+S('M50 66v18')],
@@ -381,20 +403,27 @@ const PETS=[
  P('M34 8h32l16 26-12 58H30L18 34Z','#6b4a7d')+P('M38 16h24l11 19-9 49H36l-9-49Z','#f48cc4',2.6)+P('M50 30c13 0 17 9 17 19 0 14-7 20-17 20s-17-6-17-20c0-10 4-19 17-19Z','#dff5e6')+E(43,48,7,1,1)+E(58,48,7,-1,1)+P('M45 59h10l-2 4-3-3-3 3Z','#fff',1.8)+P('M34 70q16-8 32 0l-3 14H37Z','#d93a5b',2.6)+S('M39 77h22')]
 ];
 const petArt=i=>`<svg viewBox="0 0 100 100" aria-hidden="true">${PETS[i][2]}</svg>`;
-const art=(t,r=s.room)=>`<svg viewBox="0 0 100 100" aria-hidden="true">${ROOMS[r].m[Math.min(t,N)-1][2]}</svg>`;
-const nm=(t,r=s.room)=>ROOMS[r].m[Math.min(t,N)-1][0]+(t>N?' +'+(t-N):'');
-const fmt=n=>{if(n<1000)return n<10&&n%1?n.toFixed(1):''+Math.floor(n);const u=['K','M','B','T','aa','ab','ac'];let i=-1;while(n>=1000&&i<6){n/=1000;i++}return(n<10?n.toFixed(2):n<100?n.toFixed(1):Math.floor(n))+u[i]};
+const cn=(t,r=s.room)=>Math.min(N,Math.ceil(t/ROOMS[r].s));                                    // level to creature number
+const stars=(t,r=s.room)=>t>N*ROOMS[r].s?0:(t-1)%ROOMS[r].s;
+const lv=(c,r=s.room)=>(c-1)*ROOMS[r].s+1;                                                      // creature number to its first level
+const pic={};
+const artc=(c,r)=>pic[r+':'+c]||(pic[r+':'+c]=`<svg viewBox="0 0 100 100" aria-hidden="true">${tint(ROOMS[r].m[c-1][2],ROOMS[r].g)}</svg>`);
+const art=(t,r=s.room)=>artc(cn(t,r),r);
+const nmc=(c,r)=>['','Golden ','Midnight '][ROOMS[r].g]+ROOMS[r].m[c-1][0];
+const nm=(t,r=s.room)=>nmc(cn(t,r),r)+(t>N*ROOMS[r].s?' +'+(t-N*ROOMS[r].s):stars(t,r)?', '+stars(t,r)+' star'+(stars(t,r)>1?'s':''):'');
+const starRow=t=>stars(t)?`<i class="st">${'<svg viewBox="0 0 20 20"><path d="M10 1l2.700 6 6.300.6-4.800 4.200 1.500 6.200L10 14.700 4.300 18l1.500-6.200L1 7.600 7.300 7Z" fill="#ffd84a" stroke="#2d1633" stroke-width="2" stroke-linejoin="round"/></svg>'.repeat(stars(t))}</i>`:'';
+const fmt=n=>{if(n<1000)return n<10&&n%1?n.toFixed(1):''+Math.floor(n);const u=['K','M','B','T','aa','ab','ac','ad','ae','af','ag','ah'];let i=-1;while(n>=1000&&i<11){n/=1000;i++}return(n<10?n.toFixed(2):n<100?n.toFixed(1):Math.floor(n))+u[i]};
 const tm=s=>{s=Math.ceil(s);const h=s/3600|0,m=(s%3600)/60|0;return h?h+'h '+m+'m':m+':'+String(s%60).padStart(2,'0')};
 
 const KEY='monsterlab1';
-const fresh=()=>({v:1,cash:0,tab:[1,1,...Array(18).fill(0)],n:0,up:{egg:0,speed:0,slot:0,pay:0,store:0},best:1,room:0,open:1,hearts:0,freed:0,books:[[1],[],[],[]],hatch:0,q:[],x2:0,crateAt:Date.now()+60e3,crateAd:0,day:{n:0,last:'',asked:'',skew:0},pets:0,visAt:0,last:Date.now(),tut:0,snd:1,st:{free:0,daily:0,play:0,merge:0,away:0,x2:0,crate:0,visitor:0,skip:0,start:Date.now()}});
+const fresh=()=>({v:1,cash:0,tab:[1,1,...Array(18).fill(0)],n:0,up:{egg:0,speed:0,slot:0,pay:0,store:0},best:1,room:0,open:1,hearts:0,freed:0,books:[[1],...Array(11).fill(0).map(()=>[])],lad:1,jobs:{d:'',p:{},got:0},hatch:0,q:[],x2:0,crateAt:Date.now()+60e3,crateAd:0,day:{n:0,last:'',asked:'',skew:0},pets:0,visAt:0,last:Date.now(),tut:0,snd:1,st:{jobs:0,free:0,daily:0,play:0,merge:0,away:0,x2:0,crate:0,visitor:0,skip:0,start:Date.now()}});
 let s,saved=true,vis=null,tab='lab',els=[],cell=60,gap=6,drag=null,sel=-1,busy=false,adT=0;
 
 const slots=()=>10+s.up.slot, best=()=>s.best, eggT=()=>s.up.egg+1;
 const base=()=>s.tab.reduce((a,t)=>a+(t?inc(t):0),0)*mul();
-const bar=()=>{if(APP)try{APP.bar($('title').hidden?getComputedStyle(document.body).getPropertyValue('--wall').trim():'#f09db4',!$('title').hidden||s.room<3)}catch(e){}};
+const bar=()=>{if(APP)try{APP.bar($('title').hidden?getComputedStyle(document.body).getPropertyValue('--wall').trim():'#f09db4',!$('title').hidden||(s.room%4<3&&s.room<8))}catch(e){}};
 const mul=()=>payMul(s.up.pay)*(1+.1*s.pets)*(1+.1*s.hearts);
-const setRoom=()=>{const r=ROOMS[s.room];K=r.k;KE=r.ke;HK=r.hk/(1+.05*s.hearts);document.body.className='r'+(s.room+1);bar()};
+const setRoom=()=>{const r=ROOMS[s.room];K=r.k;KE=r.ke;HK=r.hk/(1+.05*Math.min(60,s.hearts));EB=r.eb;EG=r.eg;ST=r.s;document.body.className='r'+(s.room%4+1)+' g'+r.g;bar()};
 const boosted=()=>s.x2>Date.now();
 const rate=()=>base()*(boosted()?2:1);
 const cap=()=>(2+s.up.store)*3600;
@@ -415,18 +444,20 @@ const layout=()=>{const h=$('hold');if(!h.clientWidth)return;
   const b=$('board');b.style.width=5*cell+4*gap+'px';b.style.height=4*cell+3*gap+'px';drawBoard()};
 const drawBoard=()=>{let o='';for(let i=0;i<SLOTS;i++){const[x,y]=xy(i);o+=`<div class="cell${i<slots()?'':' lock'}" style="left:${x}px;top:${y}px;width:${cell}px;height:${cell}px"></div>`}
   $('board').innerHTML=o;els=Array(SLOTS).fill(null);s.tab.forEach((t,i)=>t&&mk(i));sel=-1;drag=null};
-const mk=(i,pop)=>{const el=document.createElement('div'),t=s.tab[i];el.className='c'+(pop?' pop':'');el.style.width=el.style.height=cell+'px';el.innerHTML=art(t)+`<b>${t}</b>`;el.firstChild.style.animationDelay=pop?'0s':-Math.random()*2.4+'s';put(el,i);$('board').append(el);els[i]=el;if(pop)setTimeout(()=>el.classList.remove('pop'),420)};
+const mk=(i,pop)=>{const el=document.createElement('div'),t=s.tab[i];el.className='c'+(pop?' pop':'');el.style.width=el.style.height=cell+'px';el.innerHTML=art(t)+starRow(t)+`<b${stars(t)?' class="sb"':''}>${t>N*ST?N+'+':cn(t)}</b>`;el.firstChild.style.animationDelay=pop?'0s':-Math.random()*2.4+'s';put(el,i);$('board').append(el);els[i]=el;if(pop)setTimeout(()=>el.classList.remove('pop'),420)};
 const say=(i,txt)=>{const f=document.createElement('div'),[x,y]=xy(i);f.className='f';f.textContent=txt;f.style.left=x+cell*.25+'px';f.style.top=y+cell*.1+'px';$('board').append(f);setTimeout(()=>f.remove(),1000)};
 const add=t=>{const i=free();if(i<0)return false;s.tab[i]=t;if(cell)mk(i,1);find(t);return true};
 const give=t=>{if(!add(t))s.q.push(t)};
-const find=t=>{if(t>s.best){const r=Math.ceil(inc(t)*20*mul());s.best=t;if(t>N||s.books[s.room].includes(t))s.cash+=r}
-  const b=s.books[s.room];if(t>N||b.includes(t))return;b.push(t);
-  const r=Math.ceil(inc(t)*20*mul());
-  ask(`<h2>New creature!</h2>${art(t)}<div class="big">${nm(t)}</div><p>${ROOMS[s.room].m[t-1][1]}</p><p>Earns ${fmt(inc(t)*mul())} every second</p><button class="btn w" data-a="1">Collect ${fmt(r)} bonus</button>`,{1:()=>{s.cash+=r}},'disc');
-  if(t==N)freeUp();
+const find=t=>{const b=s.books[s.room],c=cn(t),got=b.includes(c),r=Math.ceil(inc(t)*20*mul());
+  if(t>s.best){s.best=t;if(got)s.cash+=r}
+  if(got)return;for(let i=1;i<=c;i++)if(!b.includes(i))b.push(i);
+  ask(`<h2>New creature!</h2>${art(t)}<div class="big">${nmc(c,s.room)}</div><p>${ROOMS[s.room].m[c-1][1]}</p><p>Earns ${fmt(inc(t)*mul())} every second</p>${ST>1&&c==2?'<p><b>Match the stars too.</b> Plain with plain, star with star.</p>':''}<button class="btn w" data-a="1">Collect ${fmt(r)} bonus</button>`,{1:()=>{s.cash+=r}},'disc');
+  if(c==N)freeUp();
   beep(330,990,.35,'triangle')};
+/* golden floors: 1 egg in 20 hatches two levels higher */
+const hatch=()=>{const e=eggT(),L=ROOMS[s.room].g==1&&Math.random()<.05&&best()>e,t=L?Math.min(e+2,best()):e,i=free();if(add(t)&&L){say(i,'Lucky egg!');beep(500,1200,.3,'triangle')}};
 const marks=()=>els.forEach((e,i)=>{if(!e)return;e.classList.toggle('sel',i==sel);e.classList.toggle('hit',sel>=0&&i!=sel&&s.tab[i]==s.tab[sel])});
-const merge=(a,b)=>{const t=s.tab[b]+1;els[a].remove();els[b].remove();els[a]=null;s.tab[a]=0;s.tab[b]=t;mk(b,1);sel=-1;marks();s.st.merge++;if(s.tut==0)s.tut=1;beep(220+t*30,440+t*60,.16,'triangle');if(navigator.vibrate)try{navigator.vibrate(12)}catch(e){}
+const merge=(a,b)=>{const j=ROOMS[s.room].g==2&&s.tab[b]<best()-2&&Math.random()<.08,t=s.tab[b]+(j?2:1);if(j)setTimeout(()=>say(b,'Double!'),50);job('merge');els[a].remove();els[b].remove();els[a]=null;s.tab[a]=0;s.tab[b]=t;mk(b,1);sel=-1;marks();s.st.merge++;if(s.tut==0)s.tut=1;beep(220+cn(t)*30,440+cn(t)*60,.16,'triangle');if(navigator.vibrate)try{navigator.vibrate(12)}catch(e){}
   find(t);save()};
 const at=(x,y)=>{const c=x/(cell+gap)|0,r=y/(cell+gap)|0;if(x<0||y<0||c>4||r>3)return-1;const i=r*5+c;return i<slots()?i:-1};
 const pos=e=>{const r=$('board').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
@@ -444,7 +475,7 @@ const drop=(e,cancel)=>{if(!drag||e.pointerId!=drag.id)return;const{i,mv}=drag;d
     if(sel>=0&&sel!=i&&s.tab[sel]==s.tab[i])return merge(sel,i);
     sel=sel==i?-1:i;marks();const el=els[i];el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),420);beep(500,300,.07);return}
   const el=els[i],o=cancel?-1:at(...pos(e));el.classList.remove('drag');sel=-1;
-  if(o>=0&&o!=i){if(s.tab[o]==s.tab[i])return merge(i,o);
+  if(o>=0&&o!=i){if(s.tab[o]==s.tab[i])return merge(i,o);if(s.tab[o]&&cn(s.tab[o])==cn(s.tab[i])){put(el,i);say(o,'Stars must match');marks();return}
     [s.tab[i],s.tab[o]]=[s.tab[o],s.tab[i]];[els[i],els[o]]=[els[o],els[i]];put(els[o],o);if(els[i])put(els[i],i)}
   else put(el,i);marks()};
 B.onpointerup=e=>drop(e);B.onpointercancel=e=>drop(e,1);
@@ -468,17 +499,17 @@ const away=sec=>{const t=Math.min(sec,cap()),a=Math.floor(base()*t);if(a<1)retur
 
 /* restart: set the monsters free for hearts. Each heart: +10% income, free eggs 5% faster */
 const heart='<svg class="ht" viewBox="0 0 40 40"><path d="M20 35Q2 22 4 12 7 3 15 6q4 2 5 6 1-4 5-6 8-3 11 6 2 10-16 23Z" fill="#d93a5b" stroke="#2d1633" stroke-width="3" stroke-linejoin="round"/><path d="M11 12q1-3 4-2" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg>';
-const gain=()=>ROOMS[s.room].hearts+2*Math.max(0,s.best-N);
+const gain=()=>ROOMS[s.room].hearts+2*Math.max(0,s.best-top());
 const freeUp=()=>{const g=gain(),big=Math.ceil(g*1.5),first=s.open<ROOMS.length;
-  ask(`<h2>Set them free?</h2><div class="trio">${art(N-2)}${art(N)}${art(N-1)}</div><p>Your monsters move out and leave you their hearts. You start again with two tiny ones${first?', in a <b>new room with 12 new creatures</b>':''}.</p><div class="big">${heart} +${g} hearts</div><p>${g*10}% more income, and faster free eggs, forever.</p><p style="font-size:14px">Your money, upgrades and table start over. Your book, pets and daily rewards stay.</p><button class="btn" data-a="2">${W(`get ${big} hearts`)}</button><button class="btn w" data-a="1">Set them free for ${g}</button><button class="btn w" data-a="0">Not yet</button>`,
+  ask(`<h2>Set them free?</h2><div class="trio">${art(lv(N-2))}${art(lv(N))}${art(lv(N-1))}</div><p>Your monsters move out and leave you their hearts. You start again with two tiny ones${first?', in a <b>new room with 12 new creatures</b>':''}.</p><div class="big">${heart} +${g} hearts</div><p>${g*10}% more income${s.hearts<60?', and faster free eggs,':''} forever.</p><p style="font-size:14px">Your money, upgrades and table start over. Your book, pets and daily rewards stay.</p><button class="btn" data-a="2">${W(`get ${big} hearts`)}</button><button class="btn w" data-a="1">Set them free for ${g}</button><button class="btn w" data-a="0">Not yet</button>`,
   {1:()=>pick(g),2:()=>ad('free',()=>pick(big),()=>pick(g))})};
-const pick=h=>{if(s.open<ROOMS.length){const n=s.open++;restart(h,n);return ask(`<h2>You found a new room!</h2><div class="trio">${art(2)}${art(1)}${art(3)}</div><div class="big">${ROOMS[n].name}</div><p>${ROOMS[n].note}</p><button class="btn" data-a="1">${ROOMS[n].go}</button>`,{},'disc')}
-  ask(`<h2>Which room next?</h2>${ROOMS.map((r,i)=>`<button class="btn w rm" data-a="${i}">${art(N,i)}<span>${r.name}<small>${s.books[i].length} of ${N} found<br>Worth ${r.hearts} hearts</small></span></button>`).join('')}`,Object.fromEntries(ROOMS.map((r,i)=>[i,()=>restart(h,i)])))};
+const pick=h=>{if(s.open<ROOMS.length){const n=s.open++;restart(h,n);return ask(`<h2>You found a new room!</h2><div class="trio">${art(lv(2))}${art(1)}${art(lv(3))}</div><div class="big">${ROOMS[n].name}</div><p>${ROOMS[n].note}</p><button class="btn" data-a="1">${ROOMS[n].go}</button>`,{},'disc')}
+  ask(`<h2>Which room next?</h2>${ROOMS.map((r,i)=>`<button class="btn w rm" data-a="${i}">${artc(N,i)}<span>${r.name}<small>${s.books[i].length} of ${N} found<br>Worth ${r.hearts} hearts</small></span></button>`).join('')}`,Object.fromEntries(ROOMS.map((r,i)=>[i,()=>restart(h,i)])))};
 const restart=(h,room)=>{const f=fresh();s.hearts+=h;s.freed++;s.room=room;for(const k of['cash','tab','n','up','best','hatch','q'])s[k]=f[k];if(!s.books[room].includes(1))s.books[room].push(1);
   setRoom();byeVis();go('lab');beep(200,900,.6,'triangle');save()};
 
 /* visitor */
-const visT=()=>Math.max(1,Math.min(best()-1,Math.max(eggT()+1,best()-5)));
+const visT=()=>Math.max(1,Math.min(best()-1,eggT()+2));
 const visitor=()=>{vis={t:visT(),end:Date.now()+25e3};$('vis').innerHTML=art(vis.t)+'<span>Hello?</span>';$('vis').setAttribute('aria-label','A visitor');$('vis').hidden=false;beep(700,900,.2)};
 const byeVis=()=>{vis=null;$('vis').hidden=true;s.visAt=s.st.play+240+Math.random()*60};
 $('vis').onclick=()=>{if(!vis)return;const t=vis.t;byeVis();
@@ -486,7 +517,7 @@ $('vis').onclick=()=>{if(!vis)return;const t=vis.t;byeVis();
 
 /* boost and crate */
 $('x2').onclick=()=>{if(s.x2-Date.now()>50*60e3)return;ad('x2',()=>{s.x2=Math.max(s.x2,Date.now())+10*60e3})};
-const openCrate=()=>{const cash=Math.random()<.5,t=eggT(),a=Math.ceil(Math.max(50,base()*90));
+const openCrate=()=>{job('crate');const cash=Math.random()<.5,t=eggT(),a=Math.ceil(Math.max(50,base()*90));
   ask(`<h2>Crate opened</h2>${cash?'<div class="big">'+fmt(a)+'</div><p>Loose change from a very old coat.</p>':art(t)+`<p>Two of them! 2 x ${nm(t)}.</p>`}<button class="btn" data-a="1">Take it</button>`,{1:()=>{if(cash)s.cash+=a;else{give(t);give(t)}}})};
 $('crate').onclick=()=>{if(Date.now()>=s.crateAt){s.crateAt=Date.now()+10*60e3;openCrate();save()}else if(Date.now()>=s.crateAd)ad('crate',()=>{s.crateAd=Date.now()+3*60e3;openCrate()})};
 
@@ -504,16 +535,27 @@ const DAYS=[
  [()=>coin,m=>fmt(mins(20*m)),m=>{s.cash+=mins(20*m)}],
  [()=>icon('x2'),m=>`2x for ${30*m} min`,m=>{s.x2=Math.max(s.x2,Date.now())+30*m*60e3}],
  [()=>art(eggT()+2),m=>`${2*m} x ${nm(eggT()+2)}`,m=>{for(let i=0;i<2*m;i++)give(eggT()+2)}],
- [()=>s.pets<PETS.length?petArt(s.pets):icon('crate'),m=>`${s.pets<PETS.length?PETS[s.pets][0]+', a lab pet, and ':''}${fmt(mins(45*m))}`,m=>{s.cash+=mins(45*m);if(s.pets<PETS.length){const i=s.pets++;ask(`<h2>New lab pet!</h2>${petArt(i)}<div class="big">${PETS[i][0]}</div><p>${PETS[i][1]}</p><p>Everyone earns 10% more, forever.</p><button class="btn w" data-a="1">Welcome home</button>`,{},'disc')}}]];
-const claim=m=>{const i=s.day.n%7;s.day.last=today();s.day.n++;DAYS[i][2](m);beep(330,990,.35,'triangle')};
+ [()=>s.pets<PETS.length?petArt(s.pets):icon('crate'),m=>`${s.pets<PETS.length?PETS[s.pets][0]+', a lab pet, and ':3*m+' hearts and '}${fmt(mins(45*m))}`,m=>{s.cash+=mins(45*m);if(s.pets<PETS.length){const i=s.pets++;ask(`<h2>New lab pet!</h2>${petArt(i)}<div class="big">${PETS[i][0]}</div><p>${PETS[i][1]}</p><p>Everyone earns 10% more, forever.</p><button class="btn w" data-a="1">Welcome home</button>`,{},'disc')}}]];
+const claim=m=>{const i=s.day.n%7;if(i==6&&s.pets>=PETS.length){s.hearts+=3*m;setRoom()}s.day.last=today();s.day.n++;DAYS[i][2](m);beep(330,990,.35,'triangle')};
 const daily=()=>{const d=due(),i=s.day.n%7,done=!d&&s.day.n&&!i?7:i,mid=new Date();mid.setHours(24,0,0,0);
  const cells=DAYS.map((x,k)=>{if(done==7&&k==6)return`<div class="got">${s.pets?petArt(s.pets-1):x[0]()}<span>Day 7<br>Collected</span></div>`;const g=k<done;return`<div class="${g?'got':d&&k==i?'now':''}"><em>Day ${k+1}</em>${x[0]()}<span>${g?'Collected':x[1](1)}</span></div>`}).join('');
  ask(`<h2>Daily rewards</h2><div class="days">${cells}</div>${d?`<button class="btn" data-a="2">${W(`double it`)}</button><button class="btn w" data-a="1">Collect day ${i+1}</button>`:`<p>Next one in ${tm((mid-Date.now())/1e3)}</p><button class="btn" data-a="0">Close</button>`}<p style="font-size:14px">Miss a day? You keep your spot.</p>`,
  {1:()=>claim(1),2:()=>ad('daily',()=>claim(2),()=>claim(1))})};
 $('cal').onclick=daily;
 
+/* daily jobs: three a day, picked by date. All three done: hearts */
+const JOBS={merge:['Merge creatures',40],buy:['Buy eggs',20],hatch:['Hatch free eggs',10],crate:['Open crates',2],play:['Play for 10 minutes',600]};
+const jobList=()=>{const k=Object.keys(JOBS),n=[...today()].reduce((a,c)=>(a*31+c.charCodeAt(0))%997,7);return[0,1,2].map(i=>k[(n+i*(1+n%2))%k.length])};
+const jobDay=()=>{if(s.jobs.d!=today())s.jobs={d:today(),p:{},got:0}};
+const jobsDone=()=>{jobDay();return jobList().every(k=>(s.jobs.p[k]||0)>=JOBS[k][1])};
+const job=(k,n=1)=>{jobDay();s.jobs.p[k]=(s.jobs.p[k]||0)+n};
+const jobs=()=>{const d=jobsDone(),g=s.jobs.got,take=n=>{if(s.jobs.got)return;s.jobs.got=1;s.hearts+=n;setRoom();beep(330,990,.35,'triangle')};
+ ask(`<h2>Today's jobs</h2><div class="jobs">${jobList().map(k=>{const[t,m]=JOBS[k],v=Math.min(m,s.jobs.p[k]||0);return`<div><span>${t}</span><span>${k=='play'?tm(Math.floor(v))+' / '+tm(m):Math.floor(v)+' / '+m}</span><p style="--w:${v/m*100}%"></p></div>`}).join('')}</div>${g?`<p>${heart} Collected. New jobs tomorrow.</p><button class="btn" data-a="0">Close</button>`:d?`<p>All done! Your reward is ready.</p><button class="btn" data-a="2">${W('get 2 hearts')}</button><button class="btn w" data-a="1">Collect 1 heart</button>`:`<p>Finish all three to earn a heart ${heart}</p><button class="btn" data-a="0">Keep going</button>`}`,
+ {1:()=>take(1),2:()=>ad('jobs',()=>take(2),()=>take(1))})};
+$('job').onclick=jobs;
+
 /* buying */
-$('buy').onclick=()=>{const c=eggCost(eggT(),s.n);if(s.cash<c||free()<0)return;s.cash-=c;s.n++;if(s.tut==1)s.tut=2;beep(300,420,.09);add(eggT());draw();save()};
+$('buy').onclick=()=>{const c=eggCost(eggT(),s.n);if(s.cash<c||free()<0)return;s.cash-=c;s.n++;if(s.tut==1)s.tut=2;beep(300,420,.09);hatch();job('buy');draw();save()};
 const UT={
  egg:['Better eggs',l=>`Eggs hatch a ${nm(l+2)}. Smaller creatures on the table grow up to match.`],
  slot:['Bigger table',l=>`${10+l} spaces now. Adds 1 more.`],
@@ -525,22 +567,22 @@ const buyUp=k=>{if(!can(k))return;const l=s.up[k];s.cash-=UP[k].cost(l);s.up[k]+
   if(k=='egg'){s.n=Math.floor(s.n*.7);s.tab=s.tab.map(t=>t&&t<l+2?l+2:t);s.q=s.q.map(t=>Math.max(t,l+2))}
   if(k=='egg'||k=='slot')drawBoard();ups();draw();save()};
 let upSig='';
-const ups=()=>{$('ups').innerHTML=`<div class="free"><div><strong>${heart} ${s.hearts} hearts</strong><p>${s.hearts?`${s.hearts*10}% more income, free eggs ${s.hearts*5}% quicker.`:'Hearts boost your income forever.'} ${best()>=N?'Set your monsters free to earn '+gain()+' more.':'Reach '+nm(N)+' to earn more.'}</p></div><button class="btn w" data-free ${best()>=N?'':'disabled'}>${best()>=N?'Set free':'Locked'}</button></div><h2>Upgrades</h2>`+Object.keys(UT).map(k=>{const l=s.up[k],u=UP[k],mx=l>=u.max,nd=!mx&&u.need&&best()<u.need(l);
+const ups=()=>{$('ups').innerHTML=`<div class="free"><div><strong>${heart} ${s.hearts} hearts</strong><p>${s.hearts?`${s.hearts*10}% more income, free eggs ${Math.min(60,s.hearts)*5}% quicker.`:'Hearts boost your income forever.'} ${best()>=top()?'Set your monsters free to earn '+gain()+' more.':'Reach '+nmc(N,s.room)+' to earn more.'}</p></div><button class="btn w" data-free ${best()>=top()?'':'disabled'}>${best()>=top()?'Set free':'Locked'}</button></div><h2>Upgrades</h2>`+Object.keys(UT).map(k=>{const l=s.up[k],u=UP[k],mx=l>=u.max,nd=!mx&&u.need&&best()<u.need(l);
   return`<div class="up"><div><strong>${UT[k][0]}</strong><p>${mx?'Fully upgraded.':nd?'Discover '+nm(u.need(l))+' first.':UT[k][1](l)}</p></div><button class="btn" data-k="${k}" ${can(k)?'':'disabled'}>${mx?'Max':nd?'Locked':fmt(u.cost(l))}</button></div>`}).join('');upSig=sig()};
 const sig=()=>Object.keys(UT).map(k=>s.up[k]+''+can(k)).join()+best()+'/'+s.hearts;
-$('ups').onclick=e=>{if(e.target.closest('[data-free]')&&best()>=N)return freeUp();const b=e.target.closest('[data-k]');if(b)buyUp(b.dataset.k)};
-const book=()=>{$('book').innerHTML=ROOMS.map((R,r)=>`<h2 style="margin-top:${r?22:0}px">${R.name}, ${s.books[r].length} of ${N}</h2>${r>=s.open?`<p>${r==s.open?'Set your monsters free to find this room.':'Further up. Find the room before it first.'}</p>`:''}<div class="grid">`+R.m.map((m,i)=>{const y=s.books[r].includes(i+1);return`<button class="${y?'':'no'}" data-b="${r}:${i+1}" ${y?'':'disabled'}>${art(i+1,r)}${y?m[0]:'Unknown'}</button>`}).join('')+'</div>').join('')+`<h2 style="margin-top:22px">Lab pets, ${s.pets} of ${PETS.length}</h2><p>One arrives every 7th daily reward. Each adds 10% income.</p><div id="petg">`+PETS.map((m,i)=>`<div class="${i<s.pets?'':'no'}">${petArt(i)}${i<s.pets?m[0]:'Unknown'}</div>`).join('')+'</div>'};
-$('book').onclick=e=>{const b=e.target.closest('[data-b]');if(!b||b.disabled)return;const[r,t]=b.dataset.b.split(':').map(Number);ask(`${art(t,r)}<div class="big">${nm(t,r)}</div><p>${ROOMS[r].m[t-1][1]}</p><p>Earns ${fmt(inc(t)*mul())} every second</p><button class="btn" data-a="1">Close</button>`,{})};
+$('ups').onclick=e=>{if(e.target.closest('[data-free]')&&best()>=top())return freeUp();const b=e.target.closest('[data-k]');if(b)buyUp(b.dataset.k)};
+let page=-1;
+const book=()=>{if(page<0)page=ROOMS[s.room].g;const all=s.books.reduce((a,b)=>a+b.length,0);
+  $('book').innerHTML=`<h2>${all} of ${N*ROOMS.length} found</h2><div class="pg">${['Plain','Golden','Midnight'].map((x,i)=>`<button data-p="${i}" aria-pressed="${i==page}">${x}</button>`).join('')}</div>`+ROOMS.map((R,r)=>R.g!=page?'':`<h2 class="fl">${R.name}, ${s.books[r].length} of ${N}</h2>${r>=s.open?`<p>${r==s.open?'Set your monsters free to find this floor.':'Not found yet. Finish the floor before it first.'}</p>`:''}<div class="grid">`+R.m.map((m,i)=>{const y=s.books[r].includes(i+1);return`<button class="${y?'':'no'}" data-b="${r}:${i+1}" ${y?'':'disabled'}>${artc(i+1,r)}${y?m[0]:'Unknown'}</button>`}).join('')+'</div>').join('')+`<h2 style="margin-top:22px">Lab pets, ${s.pets} of ${PETS.length}</h2><p>One arrives every 7th daily reward. Each adds 10% income.</p><div id="petg">`+PETS.map((m,i)=>`<div class="${i<s.pets?'':'no'}">${petArt(i)}${i<s.pets?m[0]:'Unknown'}</div>`).join('')+'</div>'};
+$('book').onclick=e=>{const p=e.target.closest('[data-p]');if(p){page=+p.dataset.p;book();return}const b=e.target.closest('[data-b]');if(!b||b.disabled)return;const[r,c]=b.dataset.b.split(':').map(Number);ask(`${artc(c,r)}<div class="big">${nmc(c,r)}</div><p>${ROOMS[r].m[c-1][1]}</p><p>${ROOMS[r].name}</p><button class="btn" data-a="1">Close</button>`,{})};
 
 const go=t=>{tab=t;for(const b of document.querySelectorAll('nav button')){const on=b.dataset.t==t;b.setAttribute('aria-selected',on);$(b.dataset.t).hidden=!on}if(t=='ups')ups();if(t=='book')book();if(t=='lab')layout()};
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.t)};
 
-const sIcon=()=>{$('snd').innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="${I}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9v6h4l5 5V4L7 9Z" fill="${I}"/>${s.snd?'<path d="M16 9q2 3 0 6M19 6q4 6 0 12"/>':'<path d="M16 9l6 6M22 9l-6 6"/>'}</svg>`;$('snd').setAttribute('aria-label',s.snd?'Turn sound off':'Turn sound on')};
-$('snd').onclick=()=>{s.snd=s.snd?0:1;sIcon();beep(400,600);save()};
-$('set').onclick=()=>{const t=s.st,tot=t.free+t.daily+t.away+t.x2+t.crate+t.visitor,r=[['Time played',tm(t.play)],['Merges',t.merge],[PRE?'Pretend ads watched':'Bonuses used',tot],['Tripled away earnings',t.away],['2x income',t.x2],['Crates',t.crate],['Visitors kept',t.visitor],['Daily rewards doubled',t.daily],['Bigger restarts',t.free],...(PRE?[['Ads skipped',t.skip]]:[])];
+$('set').onclick=()=>{const t=s.st,tot=t.jobs+t.free+t.daily+t.away+t.x2+t.crate+t.visitor,r=[['Time played',tm(t.play)],['Merges',t.merge],[PRE?'Pretend ads watched':'Bonuses used',tot],['Tripled away earnings',t.away],['2x income',t.x2],['Crates',t.crate],['Visitors kept',t.visitor],['Daily rewards doubled',t.daily],['Bigger restarts',t.free],['Jobs doubled',t.jobs],...(PRE?[['Ads skipped',t.skip]]:[])];
   const body=encodeURIComponent(`What did you like?\n\nWhat was boring or confusing?\n\nWhat would make you come back tomorrow?\n\n---\nVersion ${VER}\n`+r.map(x=>x.join(': ')).join('\n')+`\nFloor: ${ROOMS[s.room].name}\nBest creature: ${nm(best())}\nHearts: ${s.hearts}`);
-  ask(`<h2>${PRE?'Test numbers':'Your numbers'}</h2><table>${r.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('')}</table>${saved?'':'<p>Saving is blocked here, so progress is lost when this closes.</p>'}<button class="btn" data-a="1" data-back>Close</button><a class="btn w" id="fb" href="mailto:gorefiendz.games@gmail.com?subject=Hug%20the%20Horrors%20feedback&body=${body}">Send feedback</a>${PRE?'<button class="btn w" data-a="2">Jump to tomorrow</button><button class="btn w" data-a="4">Skip to a restart</button>':''}<button class="btn w" data-a="3">Start over</button><p style="font-size:14px"><a href="https://gorefiendz-games.github.io/hug-the-horrors/privacy.html">Privacy policy</a><br>Hug the Horrors ${VER} by Gorefiendz Games</p>`,
-  {...(PRE?{4:()=>{s.best=Math.max(s.best,N);freeUp()},2:()=>{if(!due())s.day.skew++;s.day.asked=today();daily()}}:{}),3:()=>ask('<h2>Start over?</h2><p>This wipes everything: creatures, hearts, pets, book and numbers. It can\'t be undone.</p><button class="btn" data-a="0">Keep playing</button><button class="btn w" data-a="1">Wipe it</button>',{1:()=>{s=fresh();setRoom();byeVis();s.visAt=100;save();go('lab');sIcon()}})})};
+  ask(`<h2>${PRE?'Test numbers':'Your numbers'}</h2><table>${r.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('')}</table>${saved?'':'<p>Saving is blocked here, so progress is lost when this closes.</p>'}<button class="btn" data-a="1" data-back>Close</button><button class="btn w" data-a="5">Sound: ${s.snd?"on":"off"}</button><a class="btn w" id="fb" href="mailto:gorefiendz.games@gmail.com?subject=Hug%20the%20Horrors%20feedback&body=${body}">Send feedback</a>${PRE?'<button class="btn w" data-a="2">Jump to tomorrow</button><button class="btn w" data-a="4">Skip to a restart</button>':''}<button class="btn w" data-a="3">Start over</button><p style="font-size:14px"><a href="https://gorefiendz-games.github.io/hug-the-horrors/privacy.html">Privacy policy</a><br>Hug the Horrors ${VER} by Gorefiendz Games</p>`,
+  {5:()=>{s.snd=s.snd?0:1;beep(400,600);$('set').click()},...(PRE?{4:()=>{s.best=Math.max(s.best,top());freeUp()},2:()=>{if(!due())s.day.skew++;s.day.asked=today();daily()}}:{}),3:()=>ask('<h2>Start over?</h2><p>This wipes everything: creatures, hearts, pets, book and numbers. It can\'t be undone.</p><button class="btn" data-a="0">Keep playing</button><button class="btn w" data-a="1">Wipe it</button>',{1:()=>{s=fresh();setRoom();byeVis();s.visAt=100;save();go('lab');0}})})};
 
 const txt=(el,h)=>{if(el._h!==h){el._h=h;el.innerHTML=h}};
 const tips=['Drag one onto the other','Buy an egg, then keep matching','You can afford an upgrade. Tap Upgrades'];
@@ -548,13 +590,13 @@ const draw=()=>{const now=Date.now(),c=eggCost(eggT(),s.n),full=free()<0;
   txt($('cash'),fmt(s.cash));txt($('rate'),`${fmt(rate())} a second${boosted()?', doubled':''}`);
   const p=Math.min(1,s.hatch/hatchTime(s.up.speed));$('goo').setAttribute('y',112-108*p);$('goo').setAttribute('height',108*p);
   txt($('wait'),full?'Table full, merge to make room':s.q.length?s.q.length+' waiting for space':'Free egg in '+Math.ceil(hatchTime(s.up.speed)-s.hatch)+'s');
-  const bs=$('buy').children;txt(bs[0],full?'Table is full':'Buy '+nm(eggT())+' egg');txt(bs[1],full?'':fmt(c));$('buy').disabled=full||s.cash<c;
+  const bs=$('buy').children;txt(bs[0],full?'Table is full':'Buy '+ROOMS[s.room].m[cn(eggT())-1][0]+' egg'+' ★'.repeat(stars(eggT())));txt(bs[1],full?'':fmt(c));$('buy').disabled=full||s.cash<c;
   const left=(s.x2-now)/1e3,mxd=left>3000;$('x2').classList.toggle('on',left>0);
   txt($('x2').lastElementChild,left>0?`2x for ${tm(left)}<small>${mxd?'Topped up':PL+'+10 min'}</small>`:`2x income<small>${PL}10 min</small>`);
   const cr=(s.crateAt-now)/1e3;$('crate').classList.toggle('on',cr<=0);
   txt($('crate').lastElementChild,cr<=0?'Crate<small>Open for free</small>':now>=s.crateAd?`Crate<small>${PL}or in ${tm(cr)}</small>`:`Crate<small>Next in ${tm(Math.min(cr,(s.crateAd-now)/1e3))}</small>`);
   if(s.tut==2&&(s.freed||Object.values(s.up).some(x=>x)))s.tut=3;$('tip').hidden=s.tut>2||(s.tut==1&&s.cash<c)||(s.tut==2&&!Object.keys(UP).some(can));if(s.tut<3)txt($('tip'),tips[s.tut]);
-  $('cal').querySelector('i').hidden=!due();txt($('pet'),s.pets?petArt(s.pets-1):'');
+  $('cal').querySelector('i').hidden=!due();$('job').querySelector('i').hidden=!!s.jobs.got||!jobsDone();txt($('pet'),s.pets?petArt(s.pets-1):'');
   document.querySelector('nav i').hidden=!Object.keys(UP).some(can);
   if(tab=='ups'&&sig()!=upSig)ups()};
 
@@ -562,9 +604,9 @@ let tk=0;
 const tick=()=>{if(!$('title').hidden)return;const now=Date.now();let dt=(now-s.last)/1e3;s.last=now;if(dt<0)dt=0;
   if(dt>60){away(dt);dt=0}
   if(adT||document.hidden){s.cash+=rate()*dt;return}
-  s.st.play+=dt;s.cash+=rate()*dt;
+  s.st.play+=dt;s.cash+=rate()*dt;job('play',dt);
   if(!busy&&!drag){if(s.q.length&&free()>=0)add(s.q.shift());
-    if(free()>=0){s.hatch+=dt;if(s.hatch>=hatchTime(s.up.speed)){s.hatch=0;add(eggT());beep(240,340,.07,'sine',.06)}}
+    if(free()>=0){s.hatch+=dt;if(s.hatch>=hatchTime(s.up.speed)){s.hatch=0;hatch();job('hatch');beep(240,340,.07,'sine',.06)}}
     if(!busy&&due()&&s.day.asked!=today()&&s.tut>1&&s.st.play>45){s.day.asked=today();daily()}
     if(!vis&&best()>=4&&s.st.play>s.visAt)visitor()}
   if(vis&&now>vis.end&&!busy)byeVis();
@@ -573,9 +615,10 @@ const tick=()=>{if(!$('title').hidden)return;const now=Date.now();let dt=(now-s.
 
 const start=d=>{let o=d&&d.v?d:null;if(!o)o=read();
   const f=fresh();s=o&&o.v==1?{...f,...o,up:{...f.up,...o.up},st:{...f.st,...o.st},day:{...f.day,...o.day}}:f;
-  if(o&&o.seen&&!o.books){s.best=Math.max(...o.seen);s.books=[o.seen.filter(t=>t<=N),[]]}delete s.seen;while(s.books.length<ROOMS.length)s.books.push([]);setRoom();if(!s.visAt)s.visAt=100;
-  $('gang').innerHTML=[8,12,2,5,1].map(t=>art(t,0)).join('');$('title').onclick=()=>{$('title').hidden=true;bar();beep(300,700,.25,'triangle');layout();tick()};
-  sIcon();go('lab');draw();tick();setInterval(tick,100);
+  if(o&&o.seen&&!o.books){s.best=Math.max(...o.seen);s.books=[o.seen.filter(t=>t<=N),[]]}delete s.seen;while(s.books.length<ROOMS.length)s.books.push([]);
+  if(o&&!o.lad){const S=ROOMS[s.room].s,up=t=>t&&(t-1)*S+1;s.tab=s.tab.map(up);s.q=s.q.map(up);s.best=up(s.best);s.up.egg*=S}s.lad=1;setRoom();if(!s.visAt)s.visAt=100;
+  $('gang').innerHTML=[8,12,2,5,1].map(t=>artc(t,0)).join('');$('title').onclick=()=>{$('title').hidden=true;bar();beep(300,700,.25,'triangle');layout();tick()};
+  go('lab');draw();tick();setInterval(tick,100);
   const ro=new ResizeObserver(()=>{if(!drag)layout()});ro.observe($('hold'));
   addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden){tick();save()}else tick()});
   window.claude?.hot?.snapshot?.(()=>s)};
