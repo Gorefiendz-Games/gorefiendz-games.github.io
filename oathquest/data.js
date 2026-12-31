@@ -126,15 +126,40 @@ const MONSTERS = {
   oath: { name: 'The Oathbreaker', boss: 3, r: 27, aggro: 260, speed: 80, hit: 1.25, hp: 6.5, xp: 10, cd: 2, rage: 0.5, loot: [['big', 1]] }
 };
 // The Gatehall, the dungeon under Greenwood: four areas, each with three groups and a boss. Every piece a boss can drop is rolled on its own
-const DUN = { name: 'The Gatehall', room: 1266, w: 5064, h: 560, door: [316, 398], mid: 357 };
-const DUN_ROOMS = [
+const GATE_ROOMS = [
   { name: 'The Guardroom', boss: 'gate', lv: [22, 23, 24], groups: [['skel', 'skel'], ['skel', 'bowm', 'skel'], ['skel', 'skel', 'bowm']], drops: ['Weapon', 'Head', 'Hands'], rate: 0.03 },
   { name: 'The Mossy Hall', boss: 'bowb', lv: [23, 24, 25], groups: [['bowm', 'skel', 'skel'], ['bowm', 'bowm', 'skel'], ['skel', 'skel', 'bowm']], drops: ['Bow', 'Chest', 'Boots'], rate: 0.03 },
   { name: 'The Dark Study', boss: 'mage2', lv: [24, 25, 26], groups: [['mage', 'skel', 'skel'], ['mage', 'skel', 'bowm'], ['mage', 'mage', 'skel']], drops: ['Staff', 'Legs', 'Shield'], rate: 0.03 },
   { name: 'The Broken Throne', boss: 'oath', lv: [25, 25, 27], groups: [['skel', 'mage', 'skel'], ['bowm', 'skel', 'mage']], drops: ['Weapon', 'Bow', 'Staff', 'Head', 'Chest', 'Hands', 'Legs', 'Boots', 'Shield'], rate: 0.05 }
 ];
-const DUN_HIT = 0.46, DUN_HP = 0.74; // how hard everything down there hits, and how long it lasts: full Hardened Copper with plenty of food wins most runs, plain copper does not
-const DUN_PAY = 0.42; // XP and gold down there, so an hour in the dungeon is worth about the same as an hour in deep Greenwood
+const DUN_SIZE = { room: 1266, w: 5064, h: 560, door: [316, 398], mid: 357 }; // both dungeons are laid out the same way
+// how hard everything down there hits, and how long it lasts: full Hardened Copper with plenty of food wins most runs, plain copper does not
+// pay: XP and gold down there, so an hour in the dungeon is worth about the same as an hour in deep Greenwood
+// The Sealed Shaft, under Iron Hills
+Object.assign(MONSTERS, {
+  guard: { name: 'Stone guard', sheet: 'mon3', row: 0, r: 17, tall: 84, aggro: 170, speed: 66, hit: 0.62, hp: 1, block: 0.22, cd: 2, loot: [['core', 0.25], ['eat3', 0.12]] },
+  spit: { name: 'Crystal spitter', sheet: 'mon3', row: 1, r: 19, tall: 66, aggro: 190, speed: 62, range: 185, hit: 0.5, hp: 0.8, cd: 2.2, shot: 7, bolt: 4, loot: [['raw3', 0.5], ['eat3', 0.12]] },
+  crawl: { name: 'Cave crawler', sheet: 'mon3', row: 2, r: 19, tall: 66, aggro: 180, speed: 118, hit: 0.42, hp: 0.75, cd: 1.25, loot: [['fang', 0.5], ['eat3', 0.1]] },
+  pup: { name: 'Vesper\'s bat', sheet: 'mon2', row: 0, r: 15, tall: 66, aggro: 200, speed: 112, hit: 0.3, hp: 0.3, xp: 0.4, cd: 1.3, loot: [['raw2', 0.6]] },
+  grind: { name: 'Old Grinder', boss: 4, pic: 0, r: 36, tall: 162, aggro: 230, speed: 58, hit: 1.1, hp: 4.6, xp: 6, cd: 2.2, slam: 4, loot: [['big', 1]] },
+  vesper: { name: 'Vesper', boss: 5, pic: 1, r: 32, tall: 168, aggro: 250, speed: 128, hit: 0.6, hp: 4.4, xp: 6, cd: 1.25, calls: [0.75, 0.5, 0.25], call: 'pup', shout: 'Vesper calls her bats!', loot: [['big', 1]] },
+  cantor: { name: 'The Cantor', boss: 6, pic: 2, r: 30, tall: 150, aggro: 250, speed: 56, range: 230, hit: 0.95, hp: 4.2, xp: 6, cd: 1.9, volley: 4, shot: 7, bolt: 5, wards: [0.75, 0.45, 0.2], loot: [['big', 1]] },
+  sleeper: { name: 'The Sleeper', boss: 7, pic: 3, r: 48, tall: 170, aggro: 270, speed: 62, hit: 1.15, hp: 7, xp: 10, cd: 2.3, slam: 5, stages: [0.66, 0.33], loot: [['great', 1]] }
+});
+const BIG = { w: 200, h: 178, x: 92, y: 168 }; // one picture of a shaft boss, and where its feet are
+const SHAFT_ROOMS = [
+  { name: 'The Broken Lift', boss: 'grind', lv: [47, 48, 49], groups: [['guard', 'crawl'], ['guard', 'spit', 'crawl'], ['guard', 'guard', 'spit']], drops: ['Weapon', 'Head', 'Hands'], rate: 0.03 },
+  { name: 'The Roost', boss: 'vesper', lv: [48, 49, 50], groups: [['crawl', 'crawl', 'pup'], ['pup', 'pup', 'crawl'], ['crawl', 'spit', 'crawl']], drops: ['Bow', 'Chest', 'Boots'], rate: 0.03 },
+  { name: 'The Choir', boss: 'cantor', lv: [49, 50, 51], groups: [['spit', 'guard'], ['spit', 'spit', 'guard'], ['guard', 'spit', 'guard']], drops: ['Staff', 'Legs', 'Shield'], rate: 0.03 },
+  { name: 'The Cradle', boss: 'sleeper', lv: [50, 51, 53], groups: [['guard', 'spit', 'crawl'], ['guard', 'crawl', 'spit']], drops: ['Weapon', 'Bow', 'Staff', 'Head', 'Chest', 'Hands', 'Legs', 'Boots', 'Shield'], rate: 0.05 }
+];
+// key: where a save keeps its runs. mark: the ending of a plated piece's id. hit, hp: how hard everything hits and how long it lasts. pay: XP and gold
+const DUNGEONS = [
+  { ...DUN_SIZE, key: 'dun', zone: 0, name: 'The Gatehall', tile: 'd', rooms: GATE_ROOMS, mark: 'g', plate: 'Gold Plated', wear: 'full Hardened Copper', opens: 'Iron Hills', load: 'load_dun.png', sub: 'Greenwood dungeon', tips: 'dun', hit: 0.46, hp: 0.74, pay: 0.42, chest: 25, foes: 'skeleton' },
+  { ...DUN_SIZE, key: 'dun2', zone: 1, name: 'The Sealed Shaft', tile: 's', rooms: SHAFT_ROOMS, mark: 'c', plate: 'Crystal Plated', wear: 'full Redsteel', opens: 'Frostpeak', load: 'load_shaft.png', sub: 'Iron Hills dungeon', tips: 'shaft', hit: 3.7, hp: 0.74, pay: 0.42, chest: 50, foes: 'enemy' }
+];
+let DUN = DUNGEONS[0], DUN_ROOMS = GATE_ROOMS; const pickDun = (i) => { DUN = DUNGEONS[i]; DUN_ROOMS = DUN.rooms; }, dunNow = () => S[DUN.key]; // the dungeon you are looking at or in
+const CRYSTAL_TIER = 3.5; // between Redsteel and Silver. The full set does for Zone 3 what Gold Plated does for Zone 2
 const GOLD_TIER = 1.5, GOLD_GUARD = 0.4; // between Hardened Copper and Iron. The full set takes this share off every hit from a Zone 2 monster
 
 // Two foods for each zone, unlocked at the same levels as the metals: [raw, cooked, health it gives back, seconds to cook, Cooking XP, where it comes from]
@@ -214,6 +239,7 @@ const FEATS = (() => {
     ['gate', 'End of the Road', 'Find the sealed gate at the far edge', 25, 7050, st('far')],
     ['q1', 'Helping Hand', 'Finish a quest', 5, 1, qs], ['q10', 'Dependable', 'Finish 10 quests', 25, 10, qs], ['q25', 'Hero of Greenwood', 'Finish all 25 Greenwood quests', 100, 25, qs],
     ['dun1', 'Oath Kept', 'Finish the Gatehall', 50, 1, dun('clears')], ['dun10', 'Regular Visitor', 'Finish the Gatehall 10 times', 50, 10, dun('clears')], ['dun50', 'King of the Gatehall', 'Finish the Gatehall 50 times', 100, 50, dun('clears')], ['gold1', 'Something Shiny', 'Get a Gold Plated drop', 25, 1, golds], ['gold9', 'Solid Gold', 'Get all 9 Gold Plated pieces', 100, 9, golds],
+    ['sh1', 'Lights On', 'Finish the Sealed Shaft', 100, 1, (s) => s.dun2.clears], ['sh10', 'Let It Sleep', 'Finish the Sealed Shaft 10 times', 100, 10, (s) => s.dun2.clears], ['crys1', 'Clear as Crystal', 'Get a Crystal Plated drop', 50, 1, (s) => Object.keys(s.dun2.got).length], ['crys9', 'Crystal Clear', 'Get all 9 Crystal Plated pieces', 150, 9, (s) => Object.keys(s.dun2.got).length],
     ['seal', 'Sealed With Copper', 'Collect all 4 seal pieces', 50, 4, (s) => s.q.seal], ['boss1', 'Bigger They Are', 'Beat your first boss', 10, 1, boss], ['boss5', 'Harder They Fall', 'Beat all 5 Greenwood bosses', 100, 5, boss],
     ['oath1', 'I Swear', 'Swear the oath in Iron Hills', 10, 1, hq], ['hills5', 'Boss of the Mine', 'Beat all 5 Iron Hills bosses', 150, 5, hb], ['hills20', 'Friend of the Hills', 'Finish all 20 Iron Hills quests', 150, 20, hq], ['kept', 'Oathkeeper', 'Bring the crew home', 150, 1, (s) => +s.q.done.includes('kept')]
   ]);
@@ -221,6 +247,7 @@ const FEATS = (() => {
 })();
 
 const TIPS = {
+  shaft: ['Each boss has three Crystal Plated pieces of its own. The Sleeper can drop all nine.', 'When Old Grinder winds up, step away from him. The slam only reaches so far.', 'Vesper calls her bats three times. Clear them before the next ones come.', 'The Cantor hides behind a shield of crystal. Break it, and it is stunned for a moment.', 'The Sleeper wakes in three stages. Save your potions for the last one.', 'If you leave or lose, the next run starts from the beginning.', 'You keep every drop, even if you lose later in the run.'],
   iron: ['Goblins fight in small gangs. Attack one and the others join in.', 'Spearmen throw from a distance. Take them out first.', 'A full Gold Plated set takes 40% off every hit in Iron Hills.', 'Pine only grows on the Pine Slopes. Bring some home before you go deeper.', 'Two iron ore and one pine log make an iron bar.', 'One iron bar and one copper bar make Redsteel.', 'Bats are quick but weak. Trolls are slow, but do not stand there and count.', 'Rock veins hold more iron the deeper you go.', 'Bat wings and cave mushrooms heal more than anything from Greenwood.', 'Monsters more than 4 levels above you swarm and chase you down.'],
   dun: ['Each boss has three Gold Plated pieces of its own. The last one can drop all nine.', 'Archers and mages stand back and shoot. Take them out early.', 'If you leave or lose, the next run starts from the beginning.', 'The Lost Mage calls for help. Clear his skeletons before they pile up.', 'You keep every drop, even if you lose later in the run.'],
   game: ['Every bar needs 2 ore and 1 log, so chop as much as you mine.', 'The further you walk from your base, the tougher the monsters get.', 'A red level means that monster attacks on sight. Green ones leave you alone.', 'Mixed metals are stronger than the ones they are made from.'],

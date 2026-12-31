@@ -11,7 +11,7 @@ function freshState(sex) {
     bagSize: BAG_START, roomy: 1, bag: [['potion', 2]], bank: [],
     eq: { Chest: 'Chest:s', Legs: 'Legs:s', Boots: 'Boots:s', Hands: 'Hands:s', Weapon: 'Weapon:w', Pickaxe: 'Pickaxe:w', Axe: 'Axe:w' },
     b: { town: 1, forge: 1, bank: 1, hall: 1, cook: 1, work: 1 }, up: null,
-    q: { done: [], on: {}, seal: 0 }, dun: { runs: 0, clears: 0, best: 0, got: {} }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], arrow: [null, null], spell: [null, null], alch: [null, null], brew: { power: 0, skin: 0, renew: 0, fortune: 0 }, ammo: { arr: null, spl: null }, tal: {}, spec: [null, null],
+    q: { done: [], on: {}, seal: 0 }, dun: { runs: 0, clears: 0, best: 0, got: {} }, dun2: { runs: 0, clears: 0, best: 0, got: {} }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], arrow: [null, null], spell: [null, null], alch: [null, null], brew: { power: 0, skin: 0, renew: 0, fortune: 0 }, ammo: { arr: null, spl: null }, tal: {}, spec: [null, null],
     feats: {}, stat: { trips: 0, kills: 0, log0: 0, ore0: 0, bars: 0, made: [], far: 0, k: {}, above: 0, close: 0, falls: 0, rare: 0, chests: 0, goldChests: 0, cooked: 0, burnt: 0, ammo: 0, arch: 0, sorc: 0, gold: 0, purse: 0 }
   };
 }
@@ -72,6 +72,7 @@ function item(id) {
   if (m === 's') { const q = { Chest: [s === 'f' ? 'Cloth tunic' : 'Cloth shirt', s === 'f' ? 4 : 3, 2], Legs: ['Cloth trousers', 5, 1], Boots: [s === 'f' ? 'Laced boots' : 'Simple boots', s === 'f' ? 7 : 6, 1], Hands: ['Cloth wraps', 8, 1] }[slot]; return Object.assign(base, { name: q[0], sheet: 'start', x: q[1], y: 0, stat: 'Defense', val: q[2], sell: 1 }); }
   if (m === 'w') { const q = { Weapon: ['Wooden sword', 0, 'Damage', 2], Pickaxe: ['Wooden pickaxe', 1, 'Mining speed', 1], Axe: ['Wooden axe', 2, 'Chopping speed', 1] }[slot]; return Object.assign(base, { name: q[0], sheet: 'start', x: q[1], y: 0, stat: q[2], val: q[3], tier: -1, sell: 1 }); }
   if (m === 'g') return Object.assign(base, { name: 'Gold Plated ' + g[0], sheet: kind === slot ? 'metal' : 'arms', x: g[5], y: kind === slot ? 8 : 9, stat: g[1], val: kind === slot ? gearVal(g[2], GOLD_TIER) : bowVal(GOLD_TIER), tier: GOLD_TIER, sell: 500, gold: true });
+  if (m === 'c') return Object.assign(base, { name: 'Crystal Plated ' + g[0], sheet: kind === slot ? 'metal' : 'arms', x: g[5], y: kind === slot ? 9 : 10, stat: g[1], val: kind === slot ? gearVal(g[2], CRYSTAL_TIER) : bowVal(CRYSTAL_TIER), tier: CRYSTAL_TIER, sell: 1500, gold: true, crystal: true });
   const t = +m, tool = slot === 'Pickaxe' || slot === 'Axe';
   return Object.assign(base, { name: METALS[t] + ' ' + g[0], sheet: kind === slot ? 'metal' : 'arms', x: g[5], y: t, stat: g[1], val: tool ? TOOL_SPEED[t] : kind === slot ? gearVal(g[2], t) : bowVal(t), tier: t, sell: (g[3] * SELL_BAR[t] * 2 + g[4]) * (Math.floor(t / 2) + 1) });
 }
@@ -144,7 +145,7 @@ const maxHp = () => Math.round((50 + 5 * S.sk.vit[0] + eqVal('Necklace')) * (1 +
 const maxHit = () => Math.max(2, Math.round((2 + attack()) * 1.9 * style().hit * (1 + 0.04 * (S.sk[dmgSkill()][0] - 1)) * (1 + 0.04 * rank(0)) * (brewed('power') ? BREW_HIT : 1)));
 const MOB_HIT = 2.25, MOB_HP = 1.15; // how hard monsters hit and how much health they have
 const SLOW_HEAL = 0.0015; // share of your health that comes back each second when nothing is chasing you: about 11 minutes from empty to full
-const mobMaxHit = (m) => (3 + m.lv * 1.02) * MOB_HIT * (m.pow || 1) * (m.k === 'bear' ? 1.25 : (m.d.hit || 1) * (m.d.row > 4 || m.d.boss !== undefined ? DUN_HIT : 1)); // before Guard, armor and shield
+const mobMaxHit = (m) => (3 + m.lv * 1.02) * MOB_HIT * (m.pow || 1) * (m.k === 'bear' ? 1.25 : (m.d.hit || 1) * ((m.d.row > 4 || m.d.boss !== undefined) && !m.d.sheet ? DUN.hit : m.room !== undefined ? DUN.hit : 1)); // before Guard, armor and shield
 const roll = (max) => 1 + Math.floor(Math.random() * Math.max(1, Math.round(max)));
 const critChance = () => 0.05 + 0.03 * rank(2);
 // The three trained skills each do one job:
@@ -173,14 +174,14 @@ function gatherWhy(kind, tier) {
 // ---------- Equipping ----------
 function wearNeed(id) { // [skill, level], or null when anyone can wear it
   const [slot, m] = id.split(':'); if (!GEAR[slot] || !/^(\d+|g)$/.test(m || '')) return null;
-  const k = slot === 'Weapon' ? 'prec' : slot === 'Bow' ? 'arch' : slot === 'Staff' ? 'sorc' : slot === 'Pickaxe' ? 'mine' : slot === 'Axe' ? 'wood' : 'guard', lv = METAL_LV[m === 'g' ? 1 : +m]; // gold plate is as heavy as the Hardened Copper under it
+  const k = slot === 'Weapon' ? 'prec' : slot === 'Bow' ? 'arch' : slot === 'Staff' ? 'sorc' : slot === 'Pickaxe' ? 'mine' : slot === 'Axe' ? 'wood' : 'guard', lv = METAL_LV[m === 'g' ? 1 : m === 'c' ? 3 : +m]; // gold plate is as heavy as the Hardened Copper under it
   return lv > 1 ? [k, lv] : null;
 }
 const isAmmo = (id) => /^(arr|spl)\d$/.test(id); // arrows need a bow at least as good as they are, spells a staff
 // the Gold Plated set: five pieces of armor, the weapon, and the shield if your weapon leaves a hand for it
-const goldSlots = () => ['Head', 'Chest', 'Hands', 'Legs', 'Boots', 'Weapon', ...(twoHands() ? [] : ['Shield'])], goldWorn = () => goldSlots().filter((k) => (S.eq[k] || '').endsWith(':g')).length, goldSet = () => goldWorn() === goldSlots().length;
-const zoneOpen = (i) => combatLevel(S) >= ZONES[i][1] && (i !== 1 || S.dun.clears > 0); // Iron Hills also needs the Gatehall finished once
-const dunOpen = () => qDone('guardian');
+const goldSlots = () => ['Head', 'Chest', 'Hands', 'Legs', 'Boots', 'Weapon', ...(twoHands() ? [] : ['Shield'])], goldWorn = (c = 'g') => goldSlots().filter((k) => (S.eq[k] || '').endsWith(':' + c)).length, goldSet = (c = 'g') => goldWorn(c) === goldSlots().length;
+const zoneOpen = (i) => combatLevel(S) >= ZONES[i][1] && (!i || !DUNGEONS[i - 1] || S[DUNGEONS[i - 1].key].clears > 0); // each new land also needs the dungeon before it finished once
+const dunOpen = (i = 0) => qDone(i ? 'kept' : 'guardian');
 const needText = (id) => { if (isAmmo(id)) return METALS[+id[3]] + (id[0] === 'a' ? ' bow' : ' staff') + (id[3] < 7 ? ' or better' : ''); const w = wearNeed(id); return w ? skillName(w[0]) + ' ' + w[1] : ''; };
 const canShoot = (id) => twoHands() && style().ammo === id.slice(0, 3) && item(S.eq.Weapon).tier >= +id[3], canUse = (id) => (isAmmo(id) ? canShoot(id) : canWear(id)); // ammo can always be equipped, but a weak bow can't shoot good arrows
 const canWear = (id) => { const w = wearNeed(id); return !w || S.sk[w[0]][0] >= w[1]; };

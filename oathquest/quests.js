@@ -139,7 +139,7 @@ function needHave(q, i) { // how far along one part of a quest is
   if (n.t === 'wear') return WEAR_SET.map((s) => S.eq[s === 'Shield' && twoHands() ? 'Weapon' : s]).filter((s) => s && toolLike(s) && item(s).tier >= (n.m || 0)).length;
   return Math.min(n.n || 1, (S.q.on[q.id] || [])[i] || 0);
 }
-const toolLike = (id) => /:(\d+|g)$/.test(id); // metal gear, not cloth or wood
+const toolLike = (id) => /:(\d+|g|c)$/.test(id); // metal gear, not cloth or wood
 const needMax = (n) => n.t === 'wear' ? WEAR_SET.length : n.n || 1;
 function plural(id, n) { const s = item(id).name; return n === 1 || /s$|ore$/.test(s) ? s : s + 's'; }
 function needLabel(n) {
@@ -182,7 +182,7 @@ function questLine() {
   const q = trackedQuest();
   if (q) { if (qReady(q)) return q.name + ': return to ' + NPCS[q.npc].name; const i = q.need.findIndex((n, j) => !needOk(q, j)), n = q.need[i]; return needLabel(n) + (needMax(n) > 1 ? ' (' + needHave(q, i) + '/' + needMax(n) + ')' : ''); }
   const here = (x) => qOpen(x) && (x.z || 0) === Z.zone, o = QUESTS.find((x) => x.main && here(x)) || QUESTS.find(here) || QUESTS.find((x) => x.main && qOpen(x)) || QUESTS.find(qOpen); if (o) return 'Talk to ' + NPCS[o.npc].name + ' ' + NPCS[o.npc].where + ((o.z || 0) === Z.zone ? '' : ', ' + ZONES[o.z || 0][0]);
-  const w = QUESTS.find(qLater); return w ? 'Next quest at combat level ' + Math.min(...QUESTS.filter(qLater).map((x) => x.lv)) : Object.keys(S.q.on).length ? '' : S.dun.clears ? '' : 'The gate is open. Enter the dungeon';
+  const w = QUESTS.find(qLater); return w ? 'Next quest at combat level ' + Math.min(...QUESTS.filter(qLater).map((x) => x.lv)) : Object.keys(S.q.on).length ? '' : !S.dun.clears ? 'The gate is open. Enter the dungeon' : dunOpen(1) && !S.dun2.clears ? 'The shaft is open. Enter the dungeon' : '';
 }
 const rewardText = (q) => [...(q.pick ? [num(q.pick) + ' XP for a combat skill you pick'] : []), ...Object.entries(q.xp || {}).map(([k, n]) => num(n) + ' ' + skillName(k) + ' XP'), ...(q.gold ? [num(q.gold) + ' gold'] : []), ...(q.items || []).map(([i, n]) => n + ' ' + plural(i, n)), ...(q.seal ? ['A piece of the seal'] : [])];
 

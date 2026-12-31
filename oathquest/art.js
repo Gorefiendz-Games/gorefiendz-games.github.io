@@ -12,7 +12,7 @@ const GATE_SOCKETS = [[45, 68], [55, 73], [45, 80], [55, 85]];
 // Armor you can see: one picture for each metal, with a row for each piece. Only the metals you wear are loaded
 const WEAR_ROWS = ['Shield', 'Legs', 'Boots', 'Chest', 'Hands', 'Head'];
 function wornLayers(side) { // [row, metal]. Seen from the side the shield is behind you, otherwise in front
-  const l = WEAR_ROWS.map((s, i) => [i, S.look && (s !== 'Shield' || S.eq[s]) ? S.look : S.eq[s] ? (S.eq[s].endsWith(':g') ? 8 : +S.eq[s].split(':')[1]) : NaN]).filter((q) => q[1] >= 0); return side ? l : l.filter((q) => q[0]).concat(l.filter((q) => !q[0]));
+  const l = WEAR_ROWS.map((s, i) => [i, S.look && (s !== 'Shield' || S.eq[s]) ? S.look : S.eq[s] ? (S.eq[s].endsWith(':g') ? 8 : S.eq[s].endsWith(':c') ? 12 : +S.eq[s].split(':')[1]) : NaN]).filter((q) => q[1] >= 0); return side ? l : l.filter((q) => q[0]).concat(l.filter((q) => !q[0]));
 }
 function wearImg(t) { const k = 'wear' + t; if (IMG[k] === undefined) { IMG[k] = null; const i = new Image(); i.onload = () => { IMG[k] = i; }; i.src = 'img/' + k + '.png'; } return IMG[k]; }
 

@@ -1,8 +1,15 @@
 'use strict';
 // ---------- Greenwood: walking, gathering and fighting ----------
-const VW = 844, VH = 390, LAND = [7596, 2016, 36, 7517, 128, 1908, 1003], UNDER = [DUN.w, DUN.h, 46, DUN.w - 46, 148, 522, DUN.mid]; // width, height, how far you can walk each way, and where you start
+const VW = 844, VH = 390, LAND = [7596, 2016, 36, 7517, 128, 1908, 1003], UNDER = [DUN_SIZE.w, DUN_SIZE.h, 46, DUN_SIZE.w - 46, 148, 522, DUN_SIZE.mid]; // width, height, how far you can walk each way, and where you start
 let [WW, WH, MINX, MAXX, MINY, MAXY, STARTY] = LAND;
 const IMG = {};
+// what stands in each area of the Sealed Shaft: [picture, x, y, how wide it blocks]
+const SHAFT_DECO = [
+  [['lift', 170, 250, 50], ['beams', 420, 250], ['icart', 540, 200, 28], ['bcart', 300, 500, 28], ['crag2', 760, 220, 34], ['beams', 800, 505], ['rubble', 640, 470, 24], ['lamp', 960, 210], ['icart', 1000, 500, 28], ['rubble', 1160, 200, 24], ['spike1', 90, 490, 20], ['lamp', 480, 515]],
+  [['perch', 240, 250, 14], ['bones', 380, 470], ['perch', 560, 510, 14], ['spike2', 460, 200, 20], ['bones', 700, 230], ['perch', 850, 240, 14], ['spike1', 980, 500, 20], ['bones', 930, 400], ['rubble', 130, 480, 24], ['spike2', 1180, 200, 20], ['bones', 1150, 480], ['mush', 330, 190], ['mush', 740, 505]],
+  [['cry1', 200, 220, 32], ['cry2', 330, 505, 32], ['cry3', 500, 200, 32], ['cry1', 650, 510, 32], ['cry2', 790, 215, 32], ['cry1', 950, 505, 32], ['cry2', 100, 490, 32], ['cry3', 1170, 500, 32], ['cry1', 1140, 200, 32], ['mush', 420, 470], ['mush', 900, 190]],
+  [['cry3', 180, 220, 32], ['spike2', 320, 500, 20], ['crag1', 470, 205, 40], ['spike1', 600, 505, 20], ['cry2', 610, 215, 32], ['crag2', 860, 505, 34], ['spike2', 130, 480, 20], ['spike2', 780, 480, 20], ['cry3', 1110, 505, 32], ['bones', 400, 440], ['bones', 760, 430]]
+];
 let PONDS = [[1330, 960, 136, 62], [3110, 500, 134, 58], [4300, 1240, 109, 52], [1660, 585, 108, 50], [3440, 950, 125, 56], [860, 525, 92, 44], [2560, 1200, 102, 47]].map(([a, b, c, d]) => [a * BX, b * BY, c * 1.33, d * 1.33]);
 let REGIONS = [[0, 'Entrance'], [1600, 'Middle'], [2750, 'Deep'], [3900, 'Far edge']].map(([a, n]) => [a * BX, n]);
 let GATE = [4850 * BX, 720 * BY], WAYS = TRAILS; // these change with the land you are in
@@ -28,32 +35,32 @@ const Z = {
   // the dungeon: four areas in a row, each closed off by a gate until everything in it is defeated
   room(x) { return clamp(Math.floor(x / DUN.room), 0, 3); },
   buildDun() {
-    this.nodes = []; this.deco = []; this.drops = []; this.chests = []; this.mobs = []; const R = DUN.room, dec = (pic, x, y, rad = 0) => this.deco.push({ pic, x, y, r: rad });
+    this.nodes = []; this.deco = []; this.drops = []; this.chests = []; this.mobs = []; const R = DUN.room, deep = DUN.key === 'dun2', dec = (pic, x, y, rad = 0) => this.deco.push({ pic, x, y, r: rad });
     DUN_ROOMS.forEach((o, k) => {
-      const X = k * R, e = k === 3 ? '2' : ''; for (const x of [250, 660, 1010]) { dec('pillar' + e, X + x, 218, 26); dec('pillar' + e, X + x, 500, 26); }
-      dec('tomb' + e, X + 455, 188, 40); dec('tomb' + e, X + 860, 505, 40); dec('rubble' + e, X + 130, 485, 28); dec('rubble' + e, X + 1140, 180, 28); dec('bones', X + 350, 460); dec('bones', X + 770, 250); dec('bones', X + 960, 400); dec('urn', X + 560, 160, 12); dec('urn', X + 590, 168, 12); dec('urn', X + 320, 515, 12);
+      const X = k * R, e = k === 3 ? '2' : ''; if (deep) for (const [pic, x, y, rad] of SHAFT_DECO[k]) dec(pic, X + x, y, rad); else for (const x of [250, 660, 1010]) { dec('pillar' + e, X + x, 218, 26); dec('pillar' + e, X + x, 500, 26); }
+      if (!deep) dec('tomb' + e, X + 455, 188, 40); [['tomb' + e, 860, 505, 40], ['rubble' + e, 130, 485, 28], ['rubble' + e, 1140, 180, 28], ['bones', 350, 460], ['bones', 770, 250], ['bones', 960, 400], ['urn', 560, 160, 12], ['urn', 590, 168, 12], ['urn', 320, 515, 12]].forEach(([pic, x, y, rad]) => { if (!deep) dec(pic, X + x, y, rad); });
       if (k < 3) dec('bars', X + R, 398);
       const at = o.groups.length === 3 ? [360, 640, 880] : [380, 700], put = (id, x, y, lv, g) => { const m = this.mob(id, X + x, y, lv); m.grp = k + '-' + g; m.room = k; this.mobs.push(m); return m; };
       o.groups.forEach((g, i) => g.forEach((id, j) => put(id, at[i] + (MONSTERS[id].range ? 70 : -10) + (j % 2) * 34, DUN.mid + [-78, 64, -6][j], o.lv[Math.min(i, 1)], i)));
-      const b = put(o.boss, 1110, DUN.mid - (k === 3 ? 30 : 0), o.lv[2], 'boss'); b.title = b.d.name; b.dir = -1;
+      const b = put(o.boss, deep && k === 3 ? 1020 : 1110, DUN.mid - (k === 3 && !deep ? 30 : 0), o.lv[2], 'boss'); b.title = b.d.name; b.dir = -1;
     });
-    dec('throne', 3 * R + 1086, 224, 44); this.exit = { pic: 'exit', x: 3 * R + 1194, y: 346, r: 38 }; this.deco.push(this.exit); // the way out, barred until the last boss falls
+    if (deep) dec('cradle', 3 * R + 800, 226, 56); else dec('throne', 3 * R + 1086, 224, 44); this.exit = { pic: 'exit', x: 3 * R + 1194, y: 346, r: 38 }; this.deco.push(this.exit); // the way out, barred until the last boss falls
     this.strips = Array.from({ length: Math.ceil(WW / 100) + 1 }, () => [[], []]); this.deco.forEach((d) => { if (d.r) this.strips[clamp(Math.floor(d.x / 100), 0, this.strips.length - 1)][1].push(d); });
   },
   pull(m) { if (m.grp) this.mobs.forEach((q) => { if (q.grp === m.grp && q.st === 'idle') { q.st = 'fight'; q.cd = 0.5 + Math.random() * 0.8; } }); }, // a group fights together
   dunKill(m) {
     const d = this.dun, k = m.room, left = this.mobs.filter((q) => q.room === k && q.st !== 'dead').length;
     if (m.d.boss !== undefined) {
-      const o = DUN_ROOMS[k], got = o.drops.filter(() => Math.random() < o.rate).map((s) => s + ':g');
-      got.forEach((id) => { if (addTo('bag', id, 1) && addTo('bank', id, 1)) this.lay([[id, 1, true]], m.x, m.y); S.dun.got[id] = (S.dun.got[id] || 0) + 1; S.stat.rare++; });
-      if (k === 3) { d.done = true; this.exit.pic = 'exit2'; S.dun.clears++; if (!d.helped) S.dun.best = S.dun.best ? Math.min(S.dun.best, Math.round(d.time)) : Math.round(d.time); this.mobs.forEach((q) => { if (q.st !== 'dead') { q.st = 'dead'; q.t = 1e9; } }); }
+      const o = DUN_ROOMS[k], got = o.drops.filter(() => Math.random() < o.rate).map((s) => s + ':' + DUN.mark);
+      got.forEach((id) => { if (addTo('bag', id, 1) && addTo('bank', id, 1)) this.lay([[id, 1, true]], m.x, m.y); dunNow().got[id] = (dunNow().got[id] || 0) + 1; S.stat.rare++; });
+      if (k === 3) { d.done = true; this.exit.pic = 'exit2'; { const s = dunNow(); s.clears++; if (!d.helped) s.best = s.best ? Math.min(s.best, Math.round(d.time)) : Math.round(d.time); } this.mobs.forEach((q) => { if (q.st !== 'dead') { q.st = 'dead'; q.t = 1e9; } }); }
       d.show = { got, boss: m.d.name, end: k === 3, wait: 1.3 }; save();
     }
     if (!left && k < 3 && !d.open[k]) { d.open[k] = true; this.say('The gate opens', '#ffe8a0', this.p.x, this.p.y - 104, true); }
   },
   dunLine() { // what to do now
     const d = this.dun; if (d.done) return 'Finished in ' + clock(Math.round(d.time)) + '. Tap the exit door'; let k = this.room(this.p.x); if (k < 3 && d.open[k]) return 'Go through the gate'; const l = this.mobs.filter((q) => q.room === k && q.st !== 'dead'), n = l.filter((q) => q.d.boss === undefined).length;
-    return 'Area ' + (k + 1) + ' of 4: ' + (n ? n + ' skeleton' + (n > 1 ? 's' : '') + ' left' : 'defeat the boss');
+    return 'Area ' + (k + 1) + ' of 4: ' + (n ? n + ' ' + (n > 1 ? (DUN.foes === 'enemy' ? 'enemies' : DUN.foes + 's') : DUN.foes) + ' left' : 'defeat the boss');
   },
 
   build() {
@@ -100,12 +107,12 @@ const Z = {
     const e = ELITES[k], q = quest(e.quest); if ((e.z || 0) !== this.zone || !qOn(q.id) || this.mobs.some((m) => m.elite === k)) return; const i = q.need.findIndex((n) => n.k === k); if (needOk(q, i)) return;
     const m = this.mob(e.k, e.x, e.y, e.lv); m.max = m.hp = Math.round(m.max * e.hp); Object.assign(m, { elite: k, title: e.name, size: e.size, pow: e.pow || 1 }); this.mobs.push(m);
   },
-  mob(k, x, y, lv) { const hp = Math.round((14 + lv * 7) * MOB_HP * (k === 'bear' ? 1.25 : k === 'stag' ? 1.6 : (MONSTERS[k].hp || 1) * (this.dun ? DUN_HP : 1))); return { k, d: MONSTERS[k], x, y, hx: x, hy: y, lv, hp, max: hp, st: 'idle', t: Math.random() * 3, dir: Math.random() < 0.5 ? -1 : 1, vx: 0, vy: 0, anim: Math.random() * 4, hit: 0, stun: 0, tx: x, ty: y, cd: 0 }; },
+  mob(k, x, y, lv) { const hp = Math.round((14 + lv * 7) * MOB_HP * (k === 'bear' ? 1.25 : k === 'stag' ? 1.6 : (MONSTERS[k].hp || 1) * (this.dun ? DUN.hp : 1))); return { k, d: MONSTERS[k], x, y, hx: x, hy: y, lv, hp, max: hp, st: 'idle', t: Math.random() * 3, dir: Math.random() < 0.5 ? -1 : 1, vx: 0, vy: 0, anim: Math.random() * 4, hit: 0, stun: 0, tx: x, ty: y, cd: 0 }; },
 
   enter(dun, zone = 0) {
     this.zone = dun ? 0 : zone; this.people = null; const L = this.land = LANDS[this.zone]; PONDS = L.ponds; REGIONS = L.regions; GATE = L.gate; WAYS = L.ways;
     this.dun = dun ? { time: 0, open: [false, false, false], done: false, show: null } : null; [WW, WH, MINX, MAXX, MINY, MAXY, STARTY] = dun ? UNDER : L.size;
-    if (dun) { this.buildDun(); S.dun.runs++; } else { this.build(); S.stat.trips++; } S.place = 'zone'; S.hp = clamp(S.hp, 1, maxHp());
+    if (dun) { this.buildDun(); dunNow().runs++; } else { this.build(); S.stat.trips++; } S.place = 'zone'; S.hp = clamp(S.hp, 1, maxHp());
     this.p = { x: 90, y: STARTY, dir: 's', face: 1, anim: 0, moving: false, act: null, inv: 0, hurt: 0, tonic: 0, stance: 0, thorns: 0, rally: 0, blood: 0, cds: [0, 0], potCd: 0, war: 0, regen: 0 }; if (dun) this.p.x = 70;
     this.fx = []; this.shots = []; this.stick = [0, 0]; this.keys = {}; this.region = ''; this.nearR = null; this.warnT = 0; this.champion = true; this.time = 0;
     this.cam = [0, clamp(STARTY - VH / 2, 0, WH - VH)]; this.on = true; this.last = performance.now(); cancelAnimationFrame(this.raf);
@@ -159,11 +166,11 @@ const Z = {
   // ----- tap a tree, rock, monster or person: the hero walks there and starts -----
   tapAt(sx, sy) {
     const x = sx + this.cam[0], y = sy + this.cam[1], p = this.p, best = (l) => l.sort((a, b) => b.y - a.y)[0]; // the one drawn in front wins
-    const m = best(this.mobs.filter((q) => { const s = q.size || (q.d.boss === undefined ? 1 : 1.75); return q.st !== 'dead' && Math.abs(x - q.x) < 36 * s && y > q.y - 60 * s && y < q.y + 14; }));
+    const m = best(this.mobs.filter((q) => { const s = q.size || (q.d.pic !== undefined ? 2.3 : q.d.boss === undefined ? 1 : 1.75); return q.st !== 'dead' && Math.abs(x - q.x) < 36 * s && y > q.y - 60 * s && y < q.y + 14; }));
     if (m) { if (p.act && p.act.m === m) return; if (!S.eq.Weapon) return this.say('Equip a weapon first', '#ffb090'); return this.goTo('mob', m); }
     const pile = best(this.drops.filter((q) => !q.got && Math.abs(x - q.x) < 30 && y > q.y - 42 && y < q.y + 18)); if (pile) return this.goTo('pile', pile);
     const k = Object.keys(this.folk).find((q) => Math.abs(x - NPCS[q].x) < 26 && y > NPCS[q].y - 76 && y < NPCS[q].y + 12); if (k) return this.goTo('npc', NPCS[k], k);
-    if (!this.dun && Math.abs(x - GATE[0]) < 60 && y > GATE[1] - 110 && y < GATE[1] + 26) return this.zone ? this.say(qDone('kept') ? 'What waits below is coming soon' : 'Sealed for a very long time', '#a5f0e4', x, y - 10) : dunOpen() ? this.goTo('gate', { x: GATE[0], y: GATE[1] + 30 }) : this.say('Sealed. Find all 4 pieces', '#a5f0e4', x, y - 10);
+    if (!this.dun && Math.abs(x - GATE[0]) < 60 && y > GATE[1] - 110 && y < GATE[1] + 26) return dunOpen(this.zone) ? this.goTo('gate', { x: GATE[0], y: GATE[1] + 30 }) : this.say(this.zone ? 'Sealed for a very long time' : 'Sealed. Find all 4 pieces', '#a5f0e4', x, y - 10);
     if (this.dun && Math.abs(x - this.exit.x) < 44 && y > this.exit.y - 108 && y < this.exit.y + 14) return this.dun.done ? this.goTo('exit', this.exit) : this.say('Locked until the last boss falls', '#ffb090', this.exit.x - 60, this.exit.y - 112);
     const box = (o, pic) => { const b = this.pic(pic)[0]; return Math.abs(x - o.x) < Math.max(24, b[2] * 0.42) && y > o.y - b[5] + 4 && y < o.y + 14; };
     const n = best(this.nodes.filter((q) => box(q, q.left > 0 ? q.pic : this.empty(q))));
@@ -203,7 +210,7 @@ const Z = {
   follow(dt) { // returns which way to walk this moment
     const p = this.p, g = p.goal, o = g.o;
     if ((g.k === 'mob' && o.st === 'dead') || (g.k === 'node' && o.left < 1)) { p.goal = null; return [0, 0]; }
-    if (this.reached(g)) { p.goal = null; if (g.k === 'mob') this.fight(o); else if (g.k === 'npc') ui.talk(g.id); else if (g.k === 'chest') this.openChest(o); else if (g.k === 'pile') { if (!o.got) { this.stick = [0, 0]; ui.loot(o); } } else if (g.k === 'exit') { this.stick = [0, 0]; ui.dunDone(); } else if (g.k === 'gate') { this.stick = [0, 0]; ui.dungeon(); } else this.gather(o); return [0, 0]; }
+    if (this.reached(g)) { p.goal = null; if (g.k === 'mob') this.fight(o); else if (g.k === 'npc') ui.talk(g.id); else if (g.k === 'chest') this.openChest(o); else if (g.k === 'pile') { if (!o.got) { this.stick = [0, 0]; ui.loot(o); } } else if (g.k === 'exit') { this.stick = [0, 0]; ui.dunDone(); } else if (g.k === 'gate') { this.stick = [0, 0]; ui.dungeon(this.zone); } else this.gather(o); return [0, 0]; }
     g.again += dt; g.stuck += dt;
     if (g.stuck > 0.5) { if (Math.hypot(p.x - g.lx, p.y - g.ly) < 9) { g.again = 9; if (++g.tries > 4) { p.goal = null; this.say("Can't get there", '#ffb090'); return [0, 0]; } } g.stuck = 0; g.lx = p.x; g.ly = p.y; }
     if (!g.path.length || g.again > (g.k === 'mob' ? 0.6 : 8)) { g.again = 0; g.path = this.route(g) || []; if (!g.path.length) { p.goal = null; this.say("Can't get there", '#ffb090'); return [0, 0]; } }
@@ -224,7 +231,11 @@ const Z = {
     const crit = Math.random() < critChance(); const max = opt.max || maxHit(); let d = (crit ? max * (1 + 0.12 * rank(4)) : roll(max)) * mult; // a critical hit always lands the max
     if (m.hp < m.max * 0.3) d *= 1 + 0.25 * rank(8);
     if (m.d.block && !opt.sure && Math.random() < m.d.block) { d *= 0.4; this.say('Block', '#a8d8e8', m.x, m.y - 74); }
-    d = Math.max(1, Math.round(d)); m.hp -= d; m.hit = 0.14;
+    d = Math.max(1, Math.round(d)); m.hit = 0.14;
+    if (m.ward > 0) { // the crystal shield takes the hit
+      m.ward -= d; this.say(d, '#8ff0e4', m.x + (Math.random() * 16 - 8), m.y - 62); if (m.ward <= 0) { m.ward = 0; m.stun = 2.2; this.say('The shield breaks!', '#a5f0e4', m.x, m.y - m.d.tall, true); } return d;
+    }
+    m.hp -= d;
     this.say(d + (crit ? '!' : ''), crit ? '#ffd050' : '#ffffff', m.x + (Math.random() * 16 - 8), m.y - 52, crit);
     if (opt.stun) m.stun = opt.stun * (m.d.boss === undefined ? 1 : 0.4);
     if (m.hp <= 0) this.kill(m); return d;
@@ -239,9 +250,9 @@ const Z = {
     if (rare && lost < n) S.stat.rare++; q[1] = lost; if (!lost) d.items.splice(i, 1); if (!d.items.length) d.got = true; return n - lost;
   },
   kill(m) {
-    const p = this.p, x = (4 + m.lv * 0.9) * (m.d.xp || 1) * (this.dun ? DUN_PAY : 1), lucky = 1 + 0.2 * rank(26); m.st = 'dead'; m.t = m.elite || this.dun ? 1e9 : m.rare ? 240 : 30; S.stat.kills++; S.stat.k[m.k] = (S.stat.k[m.k] || 0) + 1; if (twoHands()) S.stat[dmgSkill()]++; S.stat.above = Math.max(S.stat.above, m.lv - combatLevel(S)); if (S.hp > 0 && S.hp < maxHp() * 0.1) S.stat.close++; p.blood = 5; if (rank(16)) S.hp = Math.min(maxHp(), S.hp + maxHp() * 0.02 * rank(16));
+    const p = this.p, x = (4 + m.lv * 0.9) * (m.d.xp || 1) * (this.dun ? DUN.pay : 1), lucky = 1 + 0.2 * rank(26); m.st = 'dead'; m.t = m.elite || this.dun ? 1e9 : m.rare ? 240 : 30; S.stat.kills++; S.stat.k[m.k] = (S.stat.k[m.k] || 0) + 1; if (twoHands()) S.stat[dmgSkill()]++; S.stat.above = Math.max(S.stat.above, m.lv - combatLevel(S)); if (S.hp > 0 && S.hp < maxHp() * 0.1) S.stat.close++; p.blood = 5; if (rank(16)) S.hp = Math.min(maxHp(), S.hp + maxHp() * 0.02 * rank(16));
     gainXp(S.train, x); gainXp('vit', x * VIT_SHARE); this.say('+' + Math.round(x) + ' ' + skillName(S.train) + ' XP', '#a5f0e4', m.x, m.y - 40);
-    const g = Math.round(m.lv * (1 + Math.random()) * lucky * (m.rare ? 6 : m.d.boss !== undefined ? 5 : 1) * (this.dun ? DUN_PAY : 1) * (brewed('fortune') ? BREW_GOLD : 1)) + 1; const got = { gold: g }; m.d.loot.forEach(([id, c]) => { if (Math.random() < c * lucky) got[id] = (got[id] || 0) + 1; }); if (S.tut && !got.raw0) got.raw0 = 1;
+    const g = Math.round(m.lv * (1 + Math.random()) * lucky * (m.rare ? 6 : m.d.boss !== undefined ? 5 : 1) * (this.dun ? DUN.pay : 1) * (brewed('fortune') ? BREW_GOLD : 1)) + 1; const got = { gold: g }; m.d.loot.forEach(([id, c]) => { if (Math.random() < c * lucky) got[id] = (got[id] || 0) + 1; }); if (S.tut && !got.raw0) got.raw0 = 1;
     if (Math.random() < VIAL_RATE) { got.vial = 1; ui.toast('A glass vial!'); }
     this.lay(Object.keys(got).map((id) => [id, got[id]]), m.x, m.y);
     if (m.back) { const lost = addTo('bag', m.back[0], m.back[1]); if (m.back[1] > lost) this.say(m.back[1] - lost + ' arrow' + (m.back[1] - lost > 1 ? 's' : '') + ' back', '#d8e8f8', m.x, m.y - 56); m.back = null; }
@@ -251,7 +262,7 @@ const Z = {
   },
   hurtMe(dmg, m) {
     const p = this.p; if (p.inv > 0 || !this.on) return false;
-    let d = dmg * takenScale(); if (m && m.d.zone === 1 && goldSet()) d *= 1 - GOLD_GUARD; if (S.hp < maxHp() * 0.35) d *= 1 - 0.08 * rank(15); if (p.stance > 0) d *= 0.35;
+    let d = dmg * takenScale(); if (m && ((m.d.zone === 1 && goldSet()) || (m.d.zone === 2 && goldSet('c')))) d *= 1 - GOLD_GUARD; if (S.hp < maxHp() * 0.35) d *= 1 - 0.08 * rank(15); if (p.stance > 0) d *= 0.35;
     if (Math.random() < dodgeChance()) return this.say('Dodge', '#d8f0c0');
     if (Math.random() < blockChance()) { d *= blockScale(); this.say('Block', '#a8d8e8', p.x, p.y - 76); }
     d = Math.max(1, Math.round(d)); { S.hp -= d; p.hurt = 0.25; this.say('-' + d, '#ff7a60'); }
@@ -353,7 +364,7 @@ const Z = {
     if (near !== this.nearR) { if (this.nearR && near[0] > this.nearR[0] && lv > combatLevel(S) + DEEP_LEVELS) { this.warn = lv; this.warnT = 4.5; } this.nearR = near; } if (this.warnT > 0) this.warnT -= dt; if (this.regionT > 0) this.regionT -= dt;
     if (!this.zone && p.x > S.stat.far) { S.stat.far = Math.round(p.x); if (Math.floor(p.x / 100) !== Math.floor((p.x - 3) / 100)) ui.feats(); }
     }
-    const cx = clamp(p.x - VW / 2 + p.face * 24, 0, WW - VW), cy = clamp(p.y - VH / 2 - 14, 0, WH - VH), q = 1 - Math.pow(0.002, dt); this.cam[0] += (cx - this.cam[0]) * q; this.cam[1] += (cy - this.cam[1]) * q;
+    const cx = clamp(p.x - VW / 2 + p.face * 24, 0, WW - VW), tall = this.dun && this.mobs.some((m) => m.st === 'fight' && m.d.pic !== undefined && Math.abs(m.x - p.x) < 330), cy = clamp(p.y - VH / 2 - (tall ? 72 : 14), 0, WH - VH), q = 1 - Math.pow(0.002, dt); this.cam[0] += (cx - this.cam[0]) * q; this.cam[1] += (cy - this.cam[1]) * q;
     ui.hud();
   },
   chips(n) { for (let i = 0; i < 4; i++) this.fx.push({ chip: n.kind === 'ore' ? (i % 2 ? (n.tier ? '#a8d0e8' : '#c8703c') : '#9c9ca2') : (i % 2 ? '#a07444' : '#5b9a4c'), x: n.x + (this.p.x - n.x) * 0.45, y: n.y - 16, vx: Math.random() * 120 - 60, vy: -60 - Math.random() * 70, t: 0, life: 0.45 }); },
@@ -363,6 +374,11 @@ const Z = {
     if (m.st === 'dead') { m.t -= dt; if (m.t <= 0 && dist > 260) { if (m.rare && Math.random() > 0.35) { m.t = 120; return; } Object.assign(m, this.mob(m.k, m.hx, m.hy, m.lv), { rare: m.rare }); } return; }
     if (dist > 760 && m.st === 'idle') return;
     if (m.stun > 0) { m.stun -= dt; if (!p.act && !this.angry(m)) { m.stun = 0; m.st = 'home'; } return; }
+    if (m.st === 'fight' && d.stages && (m.stage || 0) < d.stages.length && m.hp < m.max * d.stages[m.stage || 0]) { m.stage = (m.stage || 0) + 1; m.wind = 0; m.cd = 1.8; this.say(m.stage === 1 ? 'It is waking up...' : 'THE SLEEPER IS AWAKE', '#ffb050', m.x, m.y - d.tall - 6, true); }
+    if (m.st === 'fight' && d.wards && (m.warded || 0) < d.wards.length && m.hp < m.max * d.wards[m.warded || 0]) { m.warded = (m.warded || 0) + 1; m.ward = m.wardMax = Math.round(m.max * 0.09); this.say('Crystal shield!', '#8ff0e4', m.x, m.y - d.tall, true); }
+    if (m.wind > 0) { // winding up for the big one: whoever is still close when it lands gets hurt
+      m.wind -= dt; m.moving = false; if (m.wind <= 0) { this.fx.push({ ring: d.r + 74, color: '#ffb050', x: m.x, y: m.y, t: 0, life: 0.4 }); if (dist < d.r + 66) this.hurtMe(mobMaxHit(m) * 1.55, m); else this.say('Missed you!', '#d8f0c0'); } return;
+    }
     const go = (x, y, s) => { const l = Math.hypot(x, y) || 1; this.move(m, x / l * s * dt, y / l * s * 0.8 * dt, 8); m.anim += dt * s / 13; if (Math.abs(x) > 2) m.dir = x > 0 ? 1 : -1; };
     if (m.st === 'idle') {
       if (this.angry(m) && dist < this.notice(m) && this.mobs.filter((q) => q.st === 'fight').length < this.pack(m)) { m.st = 'fight'; m.cd = 0.5; this.pull(m); this.say('!', '#ff8a60', m.x, m.y - 58, true); return; }
@@ -375,13 +391,15 @@ const Z = {
       m.dir = dx > 0 ? 1 : -1; m.moving = false; const far = twoHands(); if (mine && !far && !d.range && p.act.walk >= 0) return;
       if ((!mine || far || d.range) && dist > reach) { go(dx, dy, o ? Math.max(d.speed, 148 + Math.min(40, o * 8)) : d.speed); m.moving = true; return; }
       if (!busy && !p.moving && S.eq.Weapon) { if (p.act && p.act.k === 'gather') p.back = p.act.n; this.fight(m); return; } // standing still: fight back
-      if (d.calls && d.calls[m.called || 0] > m.hp / m.max) { m.called = (m.called || 0) + 1; this.say('Rise!', '#c8a0ff', m.x, m.y - 116, true); for (const s of [-1, 1]) { const q = this.mob('skel', clamp(m.x - 60, MINX, MAXX), clamp(m.y + s * 60, MINY, MAXY), m.lv - 2); Object.assign(q, { grp: m.grp, room: m.room, st: 'fight', cd: 1 }); this.mobs.push(q); } }
+      if (d.calls && d.calls[m.called || 0] > m.hp / m.max) { m.called = (m.called || 0) + 1; this.say(d.shout || 'Rise!', '#c8a0ff', m.x, m.y - (d.tall || 116), true); for (const s of [-1, 1]) { const q = this.mob(d.call || 'skel', clamp(m.x - 60, MINX, MAXX), clamp(m.y + s * 60, MINY, MAXY), m.lv - 2); Object.assign(q, { grp: m.grp, room: m.room, st: 'fight', cd: 1 }); this.mobs.push(q); } }
       if (d.rage && !m.mad && m.hp < m.max * d.rage) { m.mad = true; this.say('The Oathbreaker is furious!', '#ff8a6a', m.x, m.y - 122, true); }
       if (d.range && m.cd <= 0) { // shoots from where it stands
         m.cd = d.cd; m.bite = 0.3; m.n = (m.n || 0) + 1; const many = d.volley && m.n % d.volley === 0 ? 3 : 1, big = d.boss !== undefined;
-        for (let i = 0; i < many; i++) this.shots.push({ foe: m, dmg: Math.random() * mobMaxHit(m) * (many > 1 ? 0.7 : 1), tier: d.shot === 6 ? 2 : 5, col: d.shot, x: m.x + m.dir * (big ? 34 : 20), y: m.y - (big ? 52 : 34), t: -0.16 * i, life: clamp(dist / 330, 0.12, 0.8) }); return;
+        for (let i = 0; i < many; i++) this.shots.push({ foe: m, dmg: Math.random() * mobMaxHit(m) * (many > 1 ? 0.7 : 1), tier: d.bolt !== undefined ? d.bolt : d.shot === 6 ? 2 : 5, col: d.shot, x: m.x + m.dir * (big ? 34 : 20), y: m.y - (big ? 52 : 34), t: -0.16 * i, life: clamp(dist / 330, 0.12, 0.8) }); return;
       }
-      if (m.cd <= 0) { m.cd = (m.k === 'bear' ? 2.3 : d.cd || 1.8) * (o ? 0.75 : 1) * (m.mad ? 0.68 : 1); m.bite = 0.3; if (Math.random() < 0.82) this.hurtMe(Math.random() * mobMaxHit(m) * (1 + 0.15 * o) * (m.mad ? 1.2 : 1), m); else this.say('Miss', '#d8d0c0'); }
+      const up = 1 - 0.14 * (m.stage || 0);
+      if (d.slam && m.cd <= 0 && (m.n = (m.n || 0) + 1) % d.slam === 0) { m.wind = 1.3; m.cd = d.cd * up; this.say('Slam!', '#ff8a60', m.x, m.y - d.tall - 24, true); return; }
+      if (m.cd <= 0) { m.cd = (m.k === 'bear' ? 2.3 : d.cd || 1.8) * (o ? 0.75 : 1) * (m.mad ? 0.68 : 1) * up; m.bite = 0.3; if (Math.random() < 0.82) this.hurtMe(Math.random() * mobMaxHit(m) * (1 + 0.15 * o) * (m.mad ? 1.2 : 1) * (1 + 0.18 * (m.stage || 0)), m); else this.say('Miss', '#d8d0c0'); }
     }
     else if (m.st === 'home') { go(m.hx - m.x, m.hy - m.y, d.speed * 1.3); m.hp = Math.min(m.max, m.hp + m.max * 0.3 * dt); if (Math.hypot(m.hx - m.x, m.hy - m.y) < 14) { m.st = 'idle'; m.t = 1; m.hp = m.max; m.moving = false; } }
   },
@@ -389,7 +407,7 @@ const Z = {
   // ----- drawing -----
   draw() {
     const c = this.cx, p = this.p, X = Math.round(this.cam[0]), Y = Math.round(this.cam[1]); c.imageSmoothingEnabled = false; c.setTransform(2, 0, 0, 2, 0, 0);
-    const land = this.dun ? 'd' : this.land.tile; for (let i = Math.floor(X / 844); i <= Math.min(8, Math.floor((X + VW - 1) / 844)); i++) if (IMG[land + i]) c.drawImage(IMG[land + i], i * 844 - X, -Y);
+    const land = this.dun ? DUN.tile : this.land.tile; for (let i = Math.floor(X / 844); i <= Math.min(8, Math.floor((X + VW - 1) / 844)); i++) if (IMG[land + i]) c.drawImage(IMG[land + i], i * 844 - X, -Y);
     const shadow = (x, y, w) => { c.fillStyle = 'rgba(10,8,24,.3)'; c.beginPath(); c.ellipse(Math.round(x - X), Math.round(y - Y), w, w * 0.36, 0, 0, 7); c.fill(); };
     const list = []; const vis = (x, y) => x > X - 90 && x < X + VW + 90 && y > Y - 40 && y < Y + VH + 130;
     for (const d of this.deco) if (vis(d.x, d.y) && !(d.pic === 'bars' && this.dun.open[Math.round(d.x / DUN.room) - 1])) list.push([d.pic.startsWith('gate') ? d.y - 12 : d.y, () => this.prop(d.pic, d.x, d.y, X, Y)]);
@@ -417,7 +435,7 @@ const Z = {
       else if (f.chip) { c.fillStyle = f.chip; c.fillRect(x, y, 3, 3); }
       else { c.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1; c.font = (f.big ? 26 : 19) + 'px "Jersey 15", monospace'; c.lineWidth = 4; c.strokeStyle = '#0f0c1a'; const yy = y - Math.round(k * 22); c.strokeText(f.text, x, yy); c.fillStyle = f.color; c.fillText(f.text, x, yy); c.globalAlpha = 1; }
     }
-    if (!this.dun && Math.hypot(p.x - GATE[0], p.y - GATE[1]) < 190) this.label(this.zone ? (qDone('kept') ? 'Dungeon: coming soon' : 'The sealed shaft') : dunOpen() ? 'Dungeon: tap to enter' : 'Sealed: ' + S.q.seal + ' of 4 pieces', GATE[0] - X, GATE[1] - Y - (this.zone ? 126 : 104), 20, '#a5f0e4');
+    if (!this.dun && Math.hypot(p.x - GATE[0], p.y - GATE[1]) < 190) this.label(dunOpen(this.zone) ? 'Dungeon: tap to enter' : this.zone ? 'The sealed shaft' : 'Sealed: ' + S.q.seal + ' of 4 pieces', GATE[0] - X, GATE[1] - Y - (this.zone ? 126 : 104), 20, '#a5f0e4');
     tut.draw(c, X, Y, this.time);
     if (this.dun && this.dun.done) this.label('Exit', this.exit.x - X, this.exit.y - 112 - Y + Math.round(Math.sin(this.time * 4) * 2), 24, '#ffd050');
     if (this.regionT > 0) { c.globalAlpha = Math.min(1, this.regionT); this.label(this.dun ? this.region : this.land.name + ': ' + this.region, VW / 2, 156, 30, '#ffe8a0'); c.globalAlpha = 1; }
@@ -426,11 +444,11 @@ const Z = {
   },
   label(t, x, y, size, color) { const c = this.cx; c.textAlign = 'center'; c.font = size + 'px "Jersey 15", monospace'; c.lineWidth = 5; c.strokeStyle = '#0f0c1a'; c.strokeText(t, x, y); c.fillStyle = color; c.fillText(t, x, y); },
   // where a picture is, and in which sheet. Iron Hills looks in its own sheet first
-  pic(k) { return !this.dun && this.zone && IPROPS[k] ? [IPROPS[k], IMG.iprops] : DPROPS[k] ? [DPROPS[k], IMG.dprops] : [PROPS[k], IMG.props]; },
+  pic(k) { const hills = this.dun ? DUN.key === 'dun2' : this.zone; return hills && IPROPS[k] ? [IPROPS[k], IMG.iprops] : hills && SPROPS[k] ? [SPROPS[k], IMG.sprops] : DPROPS[k] ? [DPROPS[k], IMG.dprops] : [PROPS[k], IMG.props]; },
   empty(n) { return n.kind !== 'ore' ? 'stump' : n.tier ? 'ideadd' : 'dead1'; }, // what is left of a rock or tree
   prop(k, x, y, X, Y) {
     const [b, im] = this.pic(k), p = this.p, c = this.cx; if (!im) return;
-    const hides = b[3] > 70 && !k.startsWith('gate') && k !== 'bars' && k !== 'shaft' && y > p.y && y - b[5] < p.y - 14 && Math.abs(x - p.x) < b[2] * 0.42; if (hides) c.globalAlpha = 0.45; // see the hero behind trees
+    const hides = b[3] > 70 && !k.startsWith('gate') && k !== 'bars' && !k.startsWith('shaft') && k !== 'cradle' && y > p.y && y - b[5] < p.y - 14 && Math.abs(x - p.x) < b[2] * 0.42; if (hides) c.globalAlpha = 0.45; // see the hero behind trees
     c.drawImage(im, b[0], b[1], b[2], b[3], Math.round(x - X) - b[4], Math.round(y - Y) - b[5], b[2], b[3]); c.globalAlpha = 1;
     if (k === 'gate') GATE_SOCKETS.slice(0, S.q.seal).forEach(([a, e]) => { c.fillStyle = '#5ee0d0'; c.fillRect(Math.round(x - X) - b[4] + a - 1, Math.round(y - Y) - b[5] + e - 1, 3, 3); c.fillStyle = '#e8fff8'; c.fillRect(Math.round(x - X) - b[4] + a, Math.round(y - Y) - b[5] + e, 1, 1); }); // found pieces glow in the gate
   },
@@ -442,12 +460,14 @@ const Z = {
   drawMob(m, X, Y, shadow) {
     const c = this.cx, x = Math.round(m.x - X), y = Math.round(m.y - Y), f = !m.moving && m.st !== 'home' ? 0 : Math.floor(m.anim) % 4; shadow(m.x, m.y - 2, m.d.r * 1.5);
     c.save(); c.translate(x, y); if (m.size) c.scale(m.size, m.size); if (m.dir < 0) c.scale(-1, 1); if (m.bite > 0) c.translate(Math.round(Math.sin(m.bite / 0.3 * Math.PI) * 11), 0); if (m.hit > 0) c.filter = 'brightness(2.2)';
-    const boss = m.d.boss; if (boss !== undefined) { if (IMG.boss) c.drawImage(IMG.boss, f * 150, boss * 124, 150, 124, -66, -116, 150, 124); }
+    const boss = m.d.boss; if (m.d.pic !== undefined) { if (IMG.boss2) c.drawImage(IMG.boss2, (m.wind > 0 ? 0 : f) * BIG.w, (m.d.pic + (m.stage || 0)) * BIG.h, BIG.w, BIG.h, -BIG.x, -BIG.y + (m.wind > 0 ? -Math.round(Math.sin(Math.min(1, (1.3 - m.wind) / 0.9) * 1.57) * 12) : 0), BIG.w, BIG.h); }
+    else if (boss !== undefined) { if (IMG.boss) c.drawImage(IMG.boss, f * 150, boss * 124, 150, 124, -66, -116, 150, 124); }
     else if (m.d.sheet) { if (IMG[m.d.sheet]) c.drawImage(IMG[m.d.sheet], f * 120, m.d.row * 104, 120, 104, -54, -97, 120, 104); }
     else if (IMG.mon) c.drawImage(IMG.mon, f * 88, m.d.row * 72, 88, 72, -44, -66, 88, 72); c.restore();
     const top = y - (m.d.tall || (boss !== undefined ? 104 : m.d.row > 4 ? 64 : m.k === 'stag' ? 70 : m.k === 'bear' ? 60 : 50)) * (m.size || 1);
     if (m.st === 'fight' || (this.p.act && this.p.act.m === m)) { const w = boss === undefined ? 38 : 92; c.fillStyle = '#0f0c1a'; c.fillRect(x - w / 2 - 2, top, w + 4, 7); c.fillStyle = m.mad ? '#ff7a3c' : '#d84a4a'; c.fillRect(x - w / 2, top + 2, Math.round(w * clamp(m.hp / m.max, 0, 1)), 3); }
-    this.label((m.title ? m.title + ' ' : m.rare ? 'Rare ' : '') + 'Lv ' + m.lv, x, top - 4, 16, this.angry(m) ? '#ff8a6a' : '#a8f0a0'); if (m.stun > 0) this.label('Stunned', x, top - 18, 16, '#a8d8e8');
+    if (m.ward > 0) { c.fillStyle = '#0f0c1a'; c.fillRect(x - 48, top - 8, 96, 7); c.fillStyle = '#4cc8c0'; c.fillRect(x - 46, top - 6, Math.round(92 * m.ward / m.wardMax), 3); c.strokeStyle = '#98f0e0'; c.lineWidth = 3; c.beginPath(); c.ellipse(x, y - 62, 62, 82, 0, 0, 7); c.stroke(); }
+    this.label((m.title ? m.title + ' ' : m.rare ? 'Rare ' : '') + 'Lv ' + m.lv, x, top - (m.ward > 0 ? 12 : 4), 16, this.angry(m) ? '#ff8a6a' : '#a8f0a0'); if (m.stun > 0) this.label('Stunned', x, top - 18, 16, '#a8d8e8');
   },
   drawHero(X, Y, shadow) {
     const c = this.cx, p = this.p, x = Math.round(p.x - X), y = Math.round(p.y - Y), row = S.sex === 'f' ? 1 : 0, a = p.act && p.act.k === 'fight' && p.act.walk >= 0 ? null : p.act; shadow(p.x, p.y - 1, 14);
