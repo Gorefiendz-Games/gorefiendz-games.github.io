@@ -42,7 +42,7 @@ const Z = {
     if (m.d.boss !== undefined) {
       const o = DUN_ROOMS[k], got = o.drops.filter(() => Math.random() < o.rate).map((s) => s + ':g');
       got.forEach((id) => { if (addTo('bag', id, 1) && addTo('bank', id, 1)) this.lay([[id, 1, true]], m.x, m.y); S.dun.got[id] = (S.dun.got[id] || 0) + 1; S.stat.rare++; });
-      if (k === 3) { d.done = true; this.exit.pic = 'exit2'; S.dun.clears++; S.dun.best = S.dun.best ? Math.min(S.dun.best, Math.round(d.time)) : Math.round(d.time); this.mobs.forEach((q) => { if (q.st !== 'dead') { q.st = 'dead'; q.t = 1e9; } }); }
+      if (k === 3) { d.done = true; this.exit.pic = 'exit2'; S.dun.clears++; if (!d.helped) S.dun.best = S.dun.best ? Math.min(S.dun.best, Math.round(d.time)) : Math.round(d.time); this.mobs.forEach((q) => { if (q.st !== 'dead') { q.st = 'dead'; q.t = 1e9; } }); }
       d.show = { got, boss: m.d.name, end: k === 3, wait: 1.3 }; save();
     }
     if (!left && k < 3 && !d.open[k]) { d.open[k] = true; this.say('The gate opens', '#ffe8a0', this.p.x, this.p.y - 104, true); }
@@ -254,7 +254,12 @@ const Z = {
     if (S.hp <= 0) { if (rank(27) && this.champion) { this.champion = false; S.hp = Math.round(maxHp() * 0.5); p.inv = 2; this.say('Champion! You get back up', '#ffd050', p.x, p.y - 76, true); } else this.fall(); }
     return true;
   },
-  fall() { S.stat.falls++; const lost = Math.floor(S.gold * 0.1); S.gold -= lost; S.hp = Math.round(maxHp() * 0.5); this.on = false; ui.defeated(lost, !!this.dun); },
+  fall() { S.stat.falls++; const lost = Math.floor(S.gold * 0.1); S.gold -= lost; S.hp = Math.round(maxHp() * 0.5); this.on = false; this.lost = lost; ui.defeated(lost, !!this.dun); },
+  // a video was watched: up again on the same spot with full health, and nothing can hurt you for a moment
+  getUp() {
+    const p = this.p; vidUsed('cont'); S.stat.falls--; S.gold += this.lost || 0; this.lost = 0; S.hp = maxHp(); p.inv = 5; p.goal = null; this.stick = [0, 0]; this.shots = this.shots.filter((s) => !s.foe); if (this.dun) this.dun.helped = true; // this run no longer counts for the fastest time
+    this.mobs.forEach((m) => { if (m.st === 'fight' && m.d.boss === undefined && !(p.act && p.act.m === m)) m.st = 'home'; }); this.say('Back on your feet!', '#ffe8a0', p.x, p.y - 84, true); save();
+  },
   heal(id, none = 'Nothing to eat') { // one tap on food or a potion
     const p = this.p; if (p.potCd > 0) return; if (!id) return this.say(none, '#ffb090'); if (S.hp >= maxHp()) return this.say('Health is full', '#e8f4c8');
     takeFrom('bag', id, 1); const h = healed(potHeal(id) || FOODS[+id.slice(3)][2]); S.hp = Math.min(maxHp(), S.hp + h); p.potCd = HEAL_WAIT; this.say('+' + h, '#8ef08a');

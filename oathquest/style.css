@@ -71,3 +71,6 @@ img,canvas{image-rendering:pixelated;display:block;-webkit-user-drag:none}
 /* leaderboards */
 .rank,.mine{display:flex;align-items:center;gap:12px;min-height:44px;flex:none;padding:0 14px;background:#2b2030;border:2px solid #4a3850;color:var(--paper);font:400 22px/1 var(--px);text-align:left}.rank b,.mine b{font-weight:400;min-width:44px;color:var(--gold)}.rank span,.mine span{flex:1}.rank em,.mine em{font-style:normal;text-align:right}.rank small,.mine small{display:inline-block;margin-left:10px;min-width:104px;font:400 17px/1 var(--px);color:#cdbfd2}.rank.own,.mine{background:#5c4660;border-color:var(--gold)}
 .none{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;font-size:16px}.code{font-size:20px;line-height:22px;word-break:break-all}
+
+/* a button that plays a video */
+.v{background:#2f5f82;box-shadow:inset 0 3px 0 #4d86ab;color:#fff}.play{display:inline-block;width:0;height:0;margin-right:9px;border:8px solid transparent;border-left:12px solid var(--gold);border-right:0;vertical-align:-1px}

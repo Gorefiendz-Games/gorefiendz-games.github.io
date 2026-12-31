@@ -77,6 +77,12 @@ const net = (() => {
     const s = scores(me.born), as = JSON.stringify(s); if (as === sentAs) return ''; await commit([set('players/' + id.uid, s, ['at'])]); sentAs = as; Object.assign(me, s); return 'sent';
   }
 
+  // Time played, for the owner only: minutes, days and combat level under the hero's name
+  let timeAt = 0; async function sendTime() {
+    if (!on || !S || S.trial || !S.name || !S.claimed || Date.now() - timeAt < 600000 || played.data.secs < 60) return; timeAt = Date.now(); await token(); const p = played.data;
+    await commit([{ update: { name: path('play/' + id.uid), fields: encAll({ name: S.name, first: p.first, last: p.last, days: p.days, total: Math.round(p.secs / 60), day: Math.round(p.day / 60), lv: combatLevel(S), iron: p.iron, test: !!S.cheated }) } }]);
+  }
+  const times = async () => (await call(':runQuery', { structuredQuery: { from: [{ collectionId: 'play' }], orderBy: [{ field: { fieldPath: 'last' }, direction: 'DESCENDING' }], limit: 300 } })).filter((q) => q.document).map((q) => read(q.document));
   const field = (b) => ['tot', 'dun', 'pts'].includes(b) ? b : 'sk.' + b, val = (p, b) => (b in p ? p[b] : p.sk ? p.sk[b] : 0) || 0;
   const more = (f, op, v) => ({ fieldFilter: { field: { fieldPath: f }, op, value: { integerValue: String(v) } } });
   async function board(b) {
@@ -96,5 +102,5 @@ const net = (() => {
   const cover = (p) => { let h = 7; for (const c of p.uid) h = (h * 31 + c.charCodeAt(0)) % 9000; return 'Hero ' + (1000 + h); };
   const shown = (p) => p.bad || (p.rep >= HIDE_AT && !p.ok) || names.problem(p.name) ? cover(p) : p.name;
   const hidden = () => store('oqhide') || [];
-  return { on, claim, send, board, report, isOwner, reported, judge, shown, val, hidden, hide: (u) => { store('oqhide', [...hidden().filter((q) => q !== u), u].slice(-300)); }, show: (u) => { store('oqhide', hidden().filter((q) => q !== u)); }, get uid() { return id && id.uid; } };
+  return { on, claim, send, sendTime, times, board, report, isOwner, reported, judge, shown, val, hidden, hide: (u) => { store('oqhide', [...hidden().filter((q) => q !== u), u].slice(-300)); }, show: (u) => { store('oqhide', hidden().filter((q) => q !== u)); }, get uid() { return id && id.uid; } };
 })();

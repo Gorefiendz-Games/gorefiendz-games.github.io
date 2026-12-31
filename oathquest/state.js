@@ -6,7 +6,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function freshState(sex) {
   return {
-    v: 1, sex, name: '', claimed: 0, cheated: 0, renames: 0, rules: 0, gold: 0, hp: 9999, place: 'base', t: now(),
+    v: 1, sex, name: '', claimed: 0, look: 0, season: '', vids: { day: '' }, cheated: 0, renames: 0, rules: 0, gold: 0, hp: 9999, place: 'base', t: now(),
     sk: { mine: [1, 0], wood: [1, 0], smith: [1, 0], prec: [1, 0], might: [1, 0], guard: [1, 0], vit: [1, 0], cook: [1, 0], arch: [1, 0], sorc: [1, 0], craft: [1, 0] },
     bagSize: BAG_START, roomy: 1, bag: [['potion', 2]], bank: [],
     eq: { Chest: 'Chest:s', Legs: 'Legs:s', Boots: 'Boots:s', Hands: 'Hands:s', Weapon: 'Weapon:w', Pickaxe: 'Pickaxe:w', Axe: 'Axe:w' },
@@ -19,9 +19,9 @@ let S = null, memorySave = null;
 
 // ---------- The Forge only works while the game is open and on screen ----------
 let beat = Date.now(); // the last moment the game was open
-const FORGE_WHEN_CLOSED = false; // a paid feature could turn this on later
+const JOB_LISTS = ['smelt', 'smith', 'cook', 'arrow', 'spell'];
 function pauseForge(ms) {
-  if (FORGE_WHEN_CLOSED || !S || ms <= 0) return;
+  if (!S || ms <= 0 || shop.has('night_shift')) return; // Night Shift: time away counts as work
   S.smelt.concat(S.smith, S.cook, S.arrow, S.spell).forEach((j) => { if (j) j.start += ms; });
 }
 function heartbeat() { if (document.hidden) return; const t = now(), gap = t - beat; if (gap > 4000) pauseForge(gap); beat = t; }
@@ -245,7 +245,7 @@ function jobPlace(kind, m, slot) {
   let b = -1; if (slot !== 'Bag') for (let i = 0; i < max; i++) { const j = S[kind][i]; if (j.m === m && j.slot === slot && (b < 0 || j.n < S[kind][b].n)) b = i; } return b;
 }
 const jobAdds = (kind, m, slot) => { const i = jobPlace(kind, m, slot); return i >= 0 && !!S[kind][i]; }; // true = it joins a queue
-const jobRoom = (kind, m, slot) => { const i = jobPlace(kind, m, slot), cap = kind === 'cook' ? 50 : MAX_BATCH; return i < 0 ? 0 : S[kind][i] ? cap - S[kind][i].n : cap; };
+const jobRoom = (kind, m, slot) => { const i = jobPlace(kind, m, slot); return i < 0 ? 0 : slot === 'Bag' && S[kind][i] ? 0 : Infinity; };
 function addJob(kind, m, n, each, slot) {
   const i = jobPlace(kind, m, slot), j = S[kind][i]; if (!j) { S[kind][i] = { m, n, all: n, each, start: now() }; if (slot) S[kind][i].slot = slot; return; }
   if (doneBars(j) >= j.n) j.start = now() - j.n * j.each * 1000; // everything was finished and waiting: the new ones start now
@@ -255,7 +255,7 @@ function startSmelt(m, n) {
   if (metalWhy(m) || n < 1 || n > maxBatch(m)) return false;
   smeltNeed(m).forEach(([id, c]) => take(id, c * n)); addJob('smelt', m, n, smeltSecs(m)); return true;
 }
-const maxSmith = (m, slot) => Math.min(slot === 'Bag' ? 1 : MAX_BATCH, jobRoom('smith', m, slot), ...smithNeed(m, slot).map(([id, c]) => Math.floor(count(id) / c)));
+const maxSmith = (m, slot) => Math.min(slot === 'Bag' ? 1 : Infinity, jobRoom('smith', m, slot), ...smithNeed(m, slot).map(([id, c]) => Math.floor(count(id) / c)));
 function startSmith(m, slot, n = 1) {
   if (metalWhy(m) || n < 1 || n > maxSmith(m, slot)) return false;
   smithNeed(m, slot).forEach(([id, c]) => take(id, c * n)); addJob('smith', m, n, smithSecs(m, slot), slot); return true;
@@ -291,10 +291,11 @@ function startCook(m, n) {
   if (foodWhy(m) || n < 1 || n > maxCook(m)) return false;
   take('raw' + m, n); take(fuelLog(m), Math.ceil(n / FOOD_PER_LOG)); addJob('cook', m, n, FOODS[m][3] * cookSpeed()); return true;
 }
+let burntFood = null; // [food, amount] from the last time you collected, which a video can save
 function takeFood(i) {
   const j = S.cook[i]; if (!j || doneBars(j) < 1) return ''; const d = doneBars(j), chance = S.tut ? 0 : burnChance(j.m); let ok = 0, bad = 0;
   while (ok + bad < d && room(S.bag, S.bagSize, 'eat' + j.m) > 0) { if (Math.random() < chance) bad++; else { ok++; addTo('bag', 'eat' + j.m, 1); } }
-  const k = ok + bad; if (!k) return 'Bag is full. Make some room first.'; S.stat.cooked += ok; S.stat.burnt += bad; gainXp('cook', k * FOODS[j.m][4]);
+  const k = ok + bad; if (!k) return 'Bag is full. Make some room first.'; S.stat.cooked += ok; S.stat.burnt += bad; if (bad) burntFood = [j.m, bad]; gainXp('cook', k * FOODS[j.m][4]);
   j.n -= k; j.start += k * j.each * 1000; if (j.n < 1) S.cook[i] = null; return '+' + ok + ' ' + FOODS[j.m][1] + (bad ? ', ' + bad + ' burnt' : '') + (k < d ? '. Bag is full' : '');
 }
 // ---------- The Workshop: an arrow bench and a spell bench, two jobs on each. Jobs count in packs of 100 ----------
@@ -354,8 +355,8 @@ function fillChest(t, lv) { // [[item, amount]...], gold always first. A gold ch
 }
 // Takes what fits. What doesn't fit stays in the chest
 function emptyChest(o) {
-  if (!o.open) { o.open = true; S.stat.chests++; if (o.t === 3) S.stat.goldChests++; }
-  o.items = o.items.filter((q) => { if (q[0] === 'gold') { S.gold += q[1]; return false; } q[1] = addTo('bag', q[0], q[1]); return q[1] > 0; }); o.done = !o.items.length; return o.done;
+  if (!o.open && !o.extra) { o.open = true; S.stat.chests++; if (o.t === 3) S.stat.goldChests++; }
+  o.items = o.items.filter((q) => { if (q[0] === 'gold') { S.gold += q[1]; return false; } q[1] = addTo('bag', q[0], q[1]); if (o.extra && q[1]) q[1] = addTo('bank', q[0], q[1]); return q[1] > 0; }); o.done = !o.items.length; return o.done;
 }
 // ---------- Cancelling a job ----------
 // What comes back: everything for the pieces that are not finished yet. A log that is already burning under food is gone
@@ -376,3 +377,24 @@ function checkFeats() {
   const l = FEATS.filter((f) => !S.feats[f.id] && f.has(S) >= f.need); l.forEach((f) => { S.feats[f.id] = now(); }); return l;
 }
 const featPoints = () => FEATS.reduce((a, f) => a + (S.feats[f.id] ? f.pts : 0), 0);
+
+// ---------- Time Skip, and getting back up after a defeat ----------
+const today = () => new Date().toLocaleDateString('en-CA'), jobsOn = () => JOB_LISTS.some((k) => S[k].some((j) => j && now() < j.start + j.n * j.each * 1000));
+const seenToday = () => { if (S.vids.day !== today()) S.vids = { day: today() }; return S.vids; }; // a new day, a new count
+const vidLeft = (k) => Math.max(0, VIDEOS[k] - (seenToday()[k] || 0)), vidUsed = (k) => { seenToday()[k] = (S.vids[k] || 0) + 1; }, canVid = (k) => shop.canWatch() && vidLeft(k) > 0;
+function timeSkip() { JOB_LISTS.forEach((k) => S[k].forEach((j) => { if (j) j.start -= SKIP_MINUTES * 60000; })); vidUsed('skip'); }
+
+// ---------- Time played ----------
+// Counts seconds while the game is on screen and was touched in the last 5 minutes. It belongs to the player, so a new hero keeps it. No personal details
+const played = (() => {
+  const KEY = 'oqtime'; let p = null, touched = Date.now(), mark = Date.now(); try { p = JSON.parse(localStorage.getItem(KEY)); } catch (e) { p = null; } if (!p || !p.first) p = { first: today(), last: today(), days: 1, secs: 0, day: 0, iron: 0 };
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* no storage here */ } };
+  return {
+    keep, touch: () => { touched = Date.now(); }, get data() { return p; },
+    tick() {
+      const t = Date.now(), gap = Math.min(5, Math.max(0, (t - mark) / 1000)); mark = t; if (document.hidden || t - touched > 300000 || !S || S.trial) return;
+      if (p.last !== today()) { p.last = today(); p.day = 0; p.days++; } p.secs += gap; p.day += gap; if (!p.iron && !S.cheated && zoneOpen(1)) p.iron = Math.max(1, Math.round(p.secs / 60)); if (Math.floor(p.secs / 15) !== Math.floor((p.secs - gap) / 15)) keep(); // minutes it took to open Iron Hills
+    }
+  };
+})();
+const longTime = (min) => (min < 60 ? Math.round(min) + ' min' : Math.floor(min / 60) + 'h ' + Math.round(min % 60) + 'm');
