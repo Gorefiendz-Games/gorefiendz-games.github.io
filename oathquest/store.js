@@ -10,8 +10,8 @@ const PREMIUM = [ // price: what we plan to charge. In the Android app the price
   { id: 'outfit_violet', name: 'Violet Knight', price: '$2.99', kind: 'outfit', look: 9, text: 'Shows over any armor. Only changes your look.' },
   { id: 'outfit_crimson', name: 'Crimson Knight', price: '$2.99', kind: 'outfit', look: 10, text: 'Shows over any armor. Only changes your look.' },
   { id: 'outfit_frost', name: 'Frost Knight', price: '$2.99', kind: 'outfit', look: 11, text: 'Shows over any armor. Only changes your look.' },
-  { id: 'base_autumn', name: 'Autumn base', price: '$1.99', kind: 'base', look: 'autumn', text: 'Turns the trees and grass around your base to autumn.' },
-  { id: 'base_winter', name: 'Winter base', price: '$1.99', kind: 'base', look: 'winter', text: 'Covers your base in snow.' }
+  { id: 'base_autumn', name: 'Autumn camp', price: '$1.99', kind: 'base', look: 'autumn', text: 'Turns the trees and grass around your camp to autumn.' },
+  { id: 'base_winter', name: 'Winter camp', price: '$1.99', kind: 'base', look: 'winter', text: 'Covers your camp in snow.' }
 ];
 const member = () => shop.has('night_shift'); // Guild Membership. The id stays the same, so nobody who has it loses it
 // What this player owns belongs to the player, not the hero, so starting again keeps it

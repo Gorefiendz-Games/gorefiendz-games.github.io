@@ -11,7 +11,7 @@ function freshState(sex) {
     bagSize: BAG_START, roomy: 1, bag: [['potion', 2]], bank: [],
     eq: { Chest: 'Chest:s', Legs: 'Legs:s', Boots: 'Boots:s', Hands: 'Hands:s', Weapon: 'Weapon:w', Pickaxe: 'Pickaxe:w', Axe: 'Axe:w' },
     b: { town: 1, forge: 1, bank: 1, hall: 1, cook: 1, work: 1 }, up: null,
-    q: { done: [], on: {}, seal: 0 }, dun: { runs: 0, clears: 0, best: 0, got: {} }, dun2: { runs: 0, clears: 0, best: 0, got: {} }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], arrow: [null, null], spell: [null, null], alch: [null, null], brew: { power: 0, skin: 0, renew: 0, fortune: 0 }, ammo: { arr: null, spl: null }, tal: {}, spec: [null, null],
+    q: { done: [], on: {}, seal: 0 }, dun: { runs: 0, clears: 0, best: 0, got: {} }, dun2: { runs: 0, clears: 0, best: 0, got: {} }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], arrow: [null, null], spell: [null, null], alch: [null, null], pots2: 1, brew: { power: 0, skin: 0, fortune: 0 }, ammo: { arr: null, spl: null }, tal: {}, spec: [null, null],
     feats: {}, stat: { trips: 0, kills: 0, log0: 0, ore0: 0, bars: 0, made: [], far: 0, k: {}, above: 0, close: 0, falls: 0, rare: 0, chests: 0, goldChests: 0, cooked: 0, burnt: 0, ammo: 0, arch: 0, sorc: 0, gold: 0, purse: 0 }
   };
 }
@@ -44,7 +44,12 @@ function load() {
     if (!S.ammo || Array.isArray(S.ammo)) S.ammo = { arr: null, spl: null, ...(S.ammo ? { [S.ammo[0].slice(0, 3)]: S.ammo } : {}) }; // from when there was one spot for both
     if (!d.roomy) S.bagSize = Math.min(35, (d.bagSize || 10) + 10); // bags used to start at 10 slots
     for (const k in S.sk) { const q = S.sk[k]; while (q[0] < MAX_SKILL && q[1] >= xpNeed(q[0], k)) { q[1] -= xpNeed(q[0], k); q[0]++; } } // XP saved up past an older max level
-    beat = now(); pauseForge(beat - S.t);
+    if (!d.pots2) { // from before each land had two potions: no more Swift tonic (paid back) or Renewal, and the recipes changed places
+      for (const l of [S.bag, S.bank]) l.forEach((q, i) => { if (q && q[0] === 'tonic') { S.gold += 60 * q[1]; q[0] = ''; } else if (q && q[0] === 'renew') q[0] = 'power'; });
+      S.bag = S.bag.filter((q) => !q || q[0]); S.bank = S.bank.filter((q) => !q || q[0]);
+      delete S.brew.renew; S.alch.forEach((j) => { if (j) j.m = [0, 1, 3, 2, 1, 5, 7, 4, 6][j.m]; });
+    }
+    S.pots2 = 1; beat = now(); pauseForge(beat - S.t);
     return true;
   } catch (e) { return false; }
 }
@@ -317,7 +322,7 @@ function takeMade(kind, i) {
   j.n -= got; j.start += got * j.each * 1000; if (j.n < 1) S[kind][i] = null; return '+' + got * PACK + ' ' + item(id).name + (got < d ? '. Bag is full' : '');
 }
 // ---------- The Alchemy House: two cauldrons, for guild members ----------
-const brewNeed = (m) => [['vial', 1], ...RECIPES[m][2]], brewWhy = (m) => (S.sk.alch[0] < RECIPES[m][1] ? 'Needs Alchemy level ' + RECIPES[m][1] + '.' : '');
+const brewNeed = (m) => [['vial', 1], ...RECIPES[m][2]], brewWhy = (m) => potWhy(RECIPES[m][0]) || (S.sk.alch[0] < RECIPES[m][1] ? 'Needs Alchemy level ' + RECIPES[m][1] + '.' : '');
 const maxBrew = (m) => Math.min(jobRoom('alch', m), ...brewNeed(m).map(([id, c]) => Math.floor(count(id) / c))), brewReady = () => S.alch.reduce((a, j) => a + (j ? doneBars(j) : 0), 0);
 function startBrew(m, n) {
   if (!member() || brewWhy(m) || n < 1 || n > maxBrew(m)) return false; brewNeed(m).forEach(([id, c]) => take(id, c * n)); addJob('alch', m, n, RECIPES[m][4]); return true;

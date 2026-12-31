@@ -60,15 +60,18 @@ const craftNeed = (lv, k) => Math.max(20, Math.round((hoursTo(lv + 1) - hoursTo(
 
 // ---------- Alchemy: one glass vial and some monster drops make a few potions ----------
 const VIAL_RATE = 0.02, BREW_XP_VIALS = 4; // chance for any monster to drop a vial, and about how many that is an hour
-// [potion, Alchemy level, what goes in besides the vial, how many it makes, seconds, XP]
+// Two potions for every land: one that heals and one that does something else. Each opens at its land's combat level, like in the Shop
+// [potion, Alchemy level, what goes in besides the vial, how many it makes, seconds, XP, land]. The last two lands get their ingredients when they are built
 const RECIPES = [
-  ['potion', 1, [['bones', 6]], 5, 120, 60], ['power', 1, [['fang', 4]], 3, 150, 70], ['skin', 7, [['pelt', 5]], 3, 150, 90],
-  ['big', 10, [['pelt', 3], ['fang', 2]], 5, 180, 110], ['renew', 13, [['trinket', 5]], 3, 180, 135], ['fortune', 19, [['tusk', 4]], 3, 210, 170],
-  ['champ', 25, [['core', 3]], 3, 240, 220], ['great', 28, [['tusk', 3], ['trinket', 3]], 5, 240, 260], ['supreme', 40, [['core', 4], ['tusk', 2]], 5, 300, 340]
+  ['potion', 1, [['bones', 6]], 5, 120, 60, 0], ['power', 10, [['fang', 4]], 3, 150, 100, 0],
+  ['big', 13, [['trinket', 3], ['bones', 3]], 5, 180, 135, 1], ['skin', 22, [['tusk', 2], ['core', 2]], 3, 180, 195, 1],
+  ['great', 25, [], 5, 240, 250, 2], ['fortune', 35, [], 3, 240, 320, 2], ['supreme', 38, [], 5, 300, 380, 3], ['champ', 47, [], 3, 300, 480, 3]
 ];
+const POT_LAND = (id) => { const q = RECIPES.find((r) => r[0] === id); return q ? q[6] : 0; };
+const potWhy = (id) => { const z = POT_LAND(id); return z >= LANDS.length ? 'Comes with ' + ZONES[z][0] + '.' : combatLevel(S) < ZONES[z][1] ? 'Needs combat level ' + ZONES[z][1] + '.' : ''; }; // for the Shop and the Alchemy House
 // What the brewed potions do: [seconds, which effects]
-const BREWS = { power: [300, ['power']], skin: [300, ['skin']], renew: [300, ['renew']], fortune: [600, ['fortune']], champ: [300, ['power', 'skin']] };
-const BREW_HIT = 1.1, BREW_GUARD = 0.9, BREW_GOLD = 1.25, BREW_HEAL = 0.005; // damage you deal, damage you take, gold from monsters, share of health back each second
+const BREWS = { power: [300, ['power']], skin: [300, ['skin']], fortune: [600, ['fortune']], champ: [300, ['power', 'skin']] };
+const BREW_HIT = 1.1, BREW_GUARD = 0.9, BREW_GOLD = 1.25; // damage you deal, damage you take, gold from monsters
 const alchRate = (lv) => BREW_XP_VIALS * RECIPES.reduce((a, q) => (lv >= q[1] ? Math.max(a, q[5]) : a), 0);
 
 // slot: [name for gear, stat, base value, bars, logs, column in the metal sheet]
@@ -90,6 +93,8 @@ const COST = {
   8: [['m5', 60], ['m4', 45], ['w2', 110], 7000], 9: [['m6', 75], ['m5', 30], ['w3', 105], 12000], 10: [['m7', 75], ['m6', 60], ['w3', 105], ['w2', 90], 20000]
 };
 const BUILDINGS = [['town', 'Town Hall'], ['forge', 'Forge'], ['bank', 'Bank'], ['hall', 'Training Hall'], ['cook', 'Cookhouse'], ['work', 'Workshop']];
+// The Traders Hall is not open yet. It has no levels: this is what its window says
+const TRADERS = '<p style="width:250px;margin:6px auto 0;font-size:15px;line-height:19px;font-weight:500">Buy and sell with other players. Put up the things you do not need, name your price in gold, and see what others have for sale.</p><div class="f" style="margin-top:9px;padding:9px 6px;background:#2b2030;color:#f6d56b;font-size:20px;line-height:20px">Coming soon</div>';
 const WORK_GETS = { 2: 'Hardened Copper arrows and Thorn Bolt', 3: 'Iron arrows and Iron Shock', 4: 'Redsteel arrows and Red Flame', 5: 'Crafting goes much faster', 6: 'Silver arrows and Silver Frost', 7: 'Moonsteel arrows and Moon Beam', 8: 'Obsidian arrows and Shadow Blast', 9: 'Nightsteel arrows and Night Storm', 10: 'Crafting goes even faster' };
 const COOK_GETS = { 2: 'Grilled steak', 3: 'Crispy bat wing', 4: 'Mushroom stew', 5: 'a 2nd fire', 6: 'Glazed ribs', 7: 'Smoked frostfin', 8: 'Stuffed pepper', 9: 'Lava roast', 10: 'Food cooks in half the time' };
 const FORGE_GETS = { 2: 'Hardened Copper', 3: 'Iron and the 25-slot bag', 4: 'Redsteel', 5: '2nd smelting job and 2nd smithing job', 6: 'Silver and the 30-slot bag', 7: 'Moonsteel', 8: 'Obsidian and the 35-slot bag', 9: 'Nightsteel', 10: 'Jobs take half the time' };
@@ -181,21 +186,21 @@ const CHESTS = [['Wooden chest', 72, 2, 1], ['Bronze chest', 21.5, 3, 3], ['Silv
 // What can be inside: [item, fewest, most, how likely, from which level of Greenwood]. Every find in one chest is different
 const CHEST_LOOT = [
   [['log0', 8, 20, 5, 0], ['ore0', 8, 20, 5, 0], ['raw0', 3, 6, 4, 0], ['eat0', 2, 4, 4, 0], ['potion', 1, 2, 4, 0], ['arr0', 20, 50, 3, 0], ['spl0', 15, 40, 3, 0], ['bones', 3, 8, 3, 0], ['bar0', 1, 3, 3, 0], ['raw1', 2, 5, 3, 13], ['pelt', 1, 3, 2, 7]],
-  [['bar0', 4, 9, 5, 0], ['potion', 2, 4, 5, 0], ['eat0', 5, 10, 3, 0], ['eat1', 3, 6, 4, 10], ['fang', 3, 6, 3, 7], ['pelt', 3, 7, 3, 0], ['tonic', 1, 2, 3, 0], ['bones', 10, 20, 3, 0], ['bar1', 1, 3, 3, 13], ['arr0', 60, 120, 2, 0], ['spl0', 50, 100, 2, 0], ['gear0', 1, 1, 2, 0]],
-  [['bar0', 12, 20, 4, 0], ['bar1', 4, 8, 5, 10], ['big', 1, 3, 5, 0], ['potion', 5, 5, 3, 0], ['eat1', 8, 15, 4, 0], ['tonic', 2, 4, 2, 0], ['arr1', 80, 150, 3, 10], ['spl1', 70, 130, 3, 10], ['gear0', 1, 1, 6, 0], ['charm', 1, 1, 1.5, 0]],
-  [['bar1', 15, 20, 5, 0], ['big', 4, 5, 5, 0], ['eat1', 20, 20, 3, 0], ['bar0', 20, 20, 3, 0], ['charm', 1, 1, 3, 0], ['tonic', 5, 5, 2, 0]]
+  [['bar0', 4, 9, 5, 0], ['potion', 2, 4, 5, 0], ['eat0', 5, 10, 3, 0], ['eat1', 3, 6, 4, 10], ['fang', 3, 6, 3, 7], ['pelt', 3, 7, 3, 0], ['bones', 10, 20, 3, 0], ['bar1', 1, 3, 3, 13], ['arr0', 60, 120, 2, 0], ['spl0', 50, 100, 2, 0], ['gear0', 1, 1, 2, 0]],
+  [['bar0', 12, 20, 4, 0], ['bar1', 4, 8, 5, 10], ['big', 1, 3, 5, 0], ['potion', 5, 5, 3, 0], ['eat1', 8, 15, 4, 0], ['arr1', 80, 150, 3, 10], ['spl1', 70, 130, 3, 10], ['gear0', 1, 1, 6, 0], ['charm', 1, 1, 1.5, 0]],
+  [['bar1', 15, 20, 5, 0], ['big', 4, 5, 5, 0], ['eat1', 20, 20, 3, 0], ['bar0', 20, 20, 3, 0], ['charm', 1, 1, 3, 0]]
 ];
 
 const GOODS = {
   bones: ['Bones', 9, 'Loot', 3, 'Two of these turn a copper bar into Hardened Copper.'], pelt: ['Pelt', 10, 'Loot', 8, 'Sell it at the Shop.'], fang: ['Fang', 11, 'Loot', 12, 'Sell it at the Shop.'],
-  potion: ['Health potion', 0, 'Potion', 3, 'Heals 40 health at once.'], big: ['Strong health potion', 1, 'Potion', 10, 'Heals 75 health at once.'], great: ['Great health potion', 2, 'Potion', 22, 'Heals 120 health at once.'], supreme: ['Supreme health potion', 3, 'Potion', 45, 'Heals 180 health at once.'], tonic: ['Swift tonic', 7, 'Potion', 20, 'Move faster for one minute.'],
+  potion: ['Health potion', 0, 'Potion', 3, 'Heals 40 health at once.'], big: ['Strong health potion', 1, 'Potion', 10, 'Heals 75 health at once.'], great: ['Great health potion', 2, 'Potion', 22, 'Heals 120 health at once.'], supreme: ['Supreme health potion', 3, 'Potion', 45, 'Heals 180 health at once.'],
   vial: ['Glass vial', 17, 'Loot', 60, 'A rare find. Guild members brew potions with it at the Alchemy House.'],
   power: ['Power potion', 18, 'Potion', 30, 'Deal 10% more damage for 5 minutes. Dungeon runs with it do not count for best time.'], skin: ['Stoneskin potion', 19, 'Potion', 30, 'Take 10% less damage for 5 minutes. Dungeon runs with it do not count for best time.'],
-  renew: ['Renewal potion', 20, 'Potion', 40, 'Heals you slowly for 5 minutes. Dungeon runs with it do not count for best time.'], fortune: ['Fortune potion', 21, 'Potion', 45, 'Monsters drop 25% more gold for 10 minutes. Dungeon runs with it do not count for best time.'], champ: ['Champion potion', 22, 'Potion', 60, 'Power and Stoneskin together for 5 minutes. Dungeon runs with it do not count for best time.'],
+  fortune: ['Fortune potion', 21, 'Potion', 45, 'Monsters drop 25% more gold for 10 minutes. Dungeon runs with it do not count for best time.'], champ: ['Champion potion', 22, 'Potion', 60, 'Power and Stoneskin together for 5 minutes. Dungeon runs with it do not count for best time.'],
   charm: ['Traveller charm', 8, 'Necklace', 120, ''],
   pendant: ['Guardian pendant', 12, 'Necklace', 900, '']
 };
-const SHOP = [...POTIONS.map(([id, , p, lv]) => [id, p, lv]), ['tonic', 60, 0], ['bones', 12, 0], ['charm', 500, 0]];
+const SHOP = [...POTIONS.map(([id, , p, lv]) => [id, p, lv]), ['bones', 12, 0], ['charm', 500, 0]];
 // What the Shop pays: raw goods are cheap, bars are better, finished gear pays double its bars
 const SELL_ORE = [1, 4, 8, 15], SELL_LOG = [1, 3, 6, 11], SELL_BAR = [8, 18, 30, 48, 75, 110, 160, 230];
 // Finished gear to buy, priced per bar it would take to make. Making it is always far cheaper
@@ -250,7 +255,7 @@ const TIPS = {
   shaft: ['Each boss has three Crystal Plated pieces of its own. The Sleeper can drop all nine.', 'When Old Grinder winds up, step away from him. The slam only reaches so far.', 'Vesper calls her bats three times. Clear them before the next ones come.', 'The Cantor hides behind a shield of crystal. Break it, and it is stunned for a moment.', 'The Sleeper wakes in three stages. Save your potions for the last one.', 'If you leave or lose, the next run starts from the beginning.', 'You keep every drop, even if you lose later in the run.'],
   iron: ['Goblins fight in small gangs. Attack one and the others join in.', 'Spearmen throw from a distance. Take them out first.', 'A full Gold Plated set takes 40% off every hit in Iron Hills.', 'Pine only grows on the Pine Slopes. Bring some home before you go deeper.', 'Two iron ore and one pine log make an iron bar.', 'One iron bar and one copper bar make Redsteel.', 'Bats are quick but weak. Trolls are slow, but do not stand there and count.', 'Rock veins hold more iron the deeper you go.', 'Bat wings and cave mushrooms heal more than anything from Greenwood.', 'Monsters more than 4 levels above you swarm and chase you down.'],
   dun: ['Each boss has three Gold Plated pieces of its own. The last one can drop all nine.', 'Archers and mages stand back and shoot. Take them out early.', 'If you leave or lose, the next run starts from the beginning.', 'The Lost Mage calls for help. Clear his skeletons before they pile up.', 'You keep every drop, even if you lose later in the run.'],
-  game: ['Every bar needs 2 ore and 1 log, so chop as much as you mine.', 'The further you walk from your base, the tougher the monsters get.', 'A red level means that monster attacks on sight. Green ones leave you alone.', 'Mixed metals are stronger than the ones they are made from.'],
-  zone: ['Tap a tree, rock or monster and your hero walks over and starts.', 'Losing a fight? Run. Monsters give up if you get far enough away.', 'You heal very slowly, even at home. Bring food and potions.', 'Tap food or potions in the corner to heal. Potions heal more, so save them for trouble.', 'Get 3 combat levels above a monster and it leaves you alone.', 'Monsters far above your level notice you from further away.', 'Tap Skills to pick which skill your fights level up.', 'Better armor needs more Guard. Better swords need more Precision.', 'Bows and staffs hit from far away, but leave no hand for a shield.', 'About half your arrows come back after a fight. Spells are used up.', 'Tap a loot pile to see what is in it. Most piles are gone after two minutes.', 'You can switch between sword, bow and staff whenever you like.', 'Rocks and trees hold more the deeper you go.', 'When your bag is full, gathering stops. Tap Base to go home.', 'Bones turn copper bars into Hardened Copper.'],
+  game: ['Every bar needs 2 ore and 1 log, so chop as much as you mine.', 'The further you walk from your camp, the tougher the monsters get.', 'A red level means that monster attacks on sight. Green ones leave you alone.', 'Mixed metals are stronger than the ones they are made from.'],
+  zone: ['Tap a tree, rock or monster and your hero walks over and starts.', 'Losing a fight? Run. Monsters give up if you get far enough away.', 'You heal very slowly, even at home. Bring food and potions.', 'Tap food or potions in the corner to heal. Potions heal more, so save them for trouble.', 'Get 3 combat levels above a monster and it leaves you alone.', 'Monsters far above your level notice you from further away.', 'Tap Skills to pick which skill your fights level up.', 'Better armor needs more Guard. Better swords need more Precision.', 'Bows and staffs hit from far away, but leave no hand for a shield.', 'About half your arrows come back after a fight. Spells are used up.', 'Tap a loot pile to see what is in it. Most piles are gone after two minutes.', 'You can switch between sword, bow and staff whenever you like.', 'Rocks and trees hold more the deeper you go.', 'When your bag is full, gathering stops. Tap Camp to go home.', 'Bones turn copper bars into Hardened Copper.'],
   base: ['Nothing goes in the Bank by itself. Tap Deposit all resources.', 'Smelting and smithing can run at the same time.', 'With Guild Membership, your buildings keep working while the game is closed.', 'Any monster can drop a glass vial. They are rare, so hold on to them.', 'Collect each bar as soon as it is done, or let them pile up.', 'Sell pelts and fangs at the Shop for gold.', 'The higher your Cooking, the less food you burn.', 'One log cooks five pieces of food.', 'One bar makes 100 arrow tips, and one log makes 100 shafts.', 'The Workshop can make arrows and spells at the same time.', 'You get one talent point every combat level.']
 };

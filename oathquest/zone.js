@@ -113,7 +113,7 @@ const Z = {
     this.zone = dun ? 0 : zone; this.people = null; const L = this.land = LANDS[this.zone]; PONDS = L.ponds; REGIONS = L.regions; GATE = L.gate; WAYS = L.ways;
     this.dun = dun ? { time: 0, open: [false, false, false], done: false, show: null } : null; [WW, WH, MINX, MAXX, MINY, MAXY, STARTY] = dun ? UNDER : L.size;
     if (dun) { this.buildDun(); dunNow().runs++; } else { this.build(); S.stat.trips++; } S.place = 'zone'; S.hp = clamp(S.hp, 1, maxHp());
-    this.p = { x: 90, y: STARTY, dir: 's', face: 1, anim: 0, moving: false, act: null, inv: 0, hurt: 0, tonic: 0, stance: 0, thorns: 0, rally: 0, blood: 0, cds: [0, 0], potCd: 0, war: 0, regen: 0 }; if (dun) this.p.x = 70;
+    this.p = { x: 90, y: STARTY, dir: 's', face: 1, anim: 0, moving: false, act: null, inv: 0, hurt: 0, stance: 0, thorns: 0, rally: 0, blood: 0, cds: [0, 0], potCd: 0, war: 0, regen: 0 }; if (dun) this.p.x = 70;
     this.fx = []; this.shots = []; this.stick = [0, 0]; this.keys = {}; this.region = ''; this.nearR = null; this.warnT = 0; this.champion = true; this.time = 0;
     this.cam = [0, clamp(STARTY - VH / 2, 0, WH - VH)]; this.on = true; this.last = performance.now(); cancelAnimationFrame(this.raf);
     const loop = (t) => { if (!this.on) return; const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t; this.step(dt); this.draw(); this.raf = requestAnimationFrame(loop); };
@@ -311,8 +311,8 @@ const Z = {
   // ----- one step of the world -----
   step(dt) {
     const p = this.p; this.time += dt;
-    ['inv', 'hurt', 'tonic', 'stance', 'thorns', 'rally', 'blood', 'potCd', 'dry'].forEach((k) => { if (p[k] > 0) p[k] -= dt; }); p.cds = p.cds.map((c) => Math.max(0, c - dt));
-    if (anyBrew()) { for (const k in S.brew) S.brew[k] = Math.max(0, S.brew[k] - dt); if (this.dun && !this.dun.done && !this.dun.helped) this.dun.helped = this.dun.brewed = true; if (brewed('renew')) { p.renew = (p.renew || 0) + dt * maxHp() * BREW_HEAL; if (p.renew >= 1) { S.hp = Math.min(maxHp(), S.hp + Math.floor(p.renew)); p.renew %= 1; } } } // brewed potions, and a run with one no longer counts for the fastest time
+    ['inv', 'hurt', 'stance', 'thorns', 'rally', 'blood', 'potCd', 'dry'].forEach((k) => { if (p[k] > 0) p[k] -= dt; }); p.cds = p.cds.map((c) => Math.max(0, c - dt));
+    if (anyBrew()) { for (const k in S.brew) S.brew[k] = Math.max(0, S.brew[k] - dt); if (this.dun && !this.dun.done && !this.dun.helped) this.dun.helped = this.dun.brewed = true; } // brewed potions, and a run with one no longer counts for the fastest time
     if (rank(25)) { p.regen += dt * maxHp() * 0.001 * rank(25); if (p.regen >= 1) { S.hp = Math.min(maxHp(), S.hp + 1); p.regen -= 1; } }
     p.war = (p.act && p.act.k === 'fight') || this.mobs.some((m) => m.st === 'fight') ? 1.5 : Math.max(0, p.war - dt); // in a fight, and a moment after
     p.calm = this.mobs.some((m) => m.st !== 'dead' && m.st !== 'idle' && m.st !== 'home') ? 0 : (p.calm || 0) + dt; // heal slowly when nothing is chasing you
@@ -321,7 +321,7 @@ const Z = {
     let [sx, sy] = this.stick; const K = this.keys; if (K.l || K.r || K.u || K.d) { sx = (K.r ? 1 : 0) - (K.l ? 1 : 0); sy = (K.d ? 1 : 0) - (K.u ? 1 : 0); } if (p.goal) { if (Math.hypot(sx, sy) > 0.18) p.goal = null; else [sx, sy] = this.follow(dt); } const l = Math.hypot(sx, sy);
     if (l > 0.18) {
       p.act = null; p.back = null;
-      const s = 122 * Math.min(1, l) / Math.max(l, 1e-6) * (p.tonic > 0 ? 1.35 : 1) * (p.rally > 0 ? 1.2 : 1);
+      const s = 122 * Math.min(1, l) / Math.max(l, 1e-6) * (p.rally > 0 ? 1.2 : 1);
       this.move(p, sx * s * dt, sy * s * 0.76 * dt, 9); p.moving = true; p.anim += dt * s / 15;
       if (!p.act) { if (Math.abs(sx) > Math.abs(sy) * 0.8) { p.dir = 's'; p.face = sx > 0 ? 1 : -1; } else p.dir = sy > 0 ? 'f' : 'b'; }
     } else p.moving = false;
