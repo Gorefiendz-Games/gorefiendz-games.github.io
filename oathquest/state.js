@@ -7,11 +7,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function freshState(sex) {
   return {
     v: 1, sex, name: '', claimed: 0, look: 0, season: '', vids: { day: '' }, cheated: 0, renames: 0, rules: 0, gold: 0, hp: 9999, place: 'base', t: now(),
-    sk: { mine: [1, 0], wood: [1, 0], smith: [1, 0], prec: [1, 0], might: [1, 0], guard: [1, 0], vit: [1, 0], cook: [1, 0], arch: [1, 0], sorc: [1, 0], craft: [1, 0] },
+    sk: { mine: [1, 0], wood: [1, 0], smith: [1, 0], prec: [1, 0], might: [1, 0], guard: [1, 0], vit: [1, 0], cook: [1, 0], arch: [1, 0], sorc: [1, 0], craft: [1, 0], alch: [1, 0] },
     bagSize: BAG_START, roomy: 1, bag: [['potion', 2]], bank: [],
     eq: { Chest: 'Chest:s', Legs: 'Legs:s', Boots: 'Boots:s', Hands: 'Hands:s', Weapon: 'Weapon:w', Pickaxe: 'Pickaxe:w', Axe: 'Axe:w' },
     b: { town: 1, forge: 1, bank: 1, hall: 1, cook: 1, work: 1 }, up: null,
-    q: { done: [], on: {}, seal: 0 }, dun: { runs: 0, clears: 0, best: 0, got: {} }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], arrow: [null, null], spell: [null, null], ammo: { arr: null, spl: null }, tal: {}, spec: [null, null],
+    q: { done: [], on: {}, seal: 0 }, dun: { runs: 0, clears: 0, best: 0, got: {} }, train: 'might', smelt: [null, null], smith: [null, null], cook: [null, null], arrow: [null, null], spell: [null, null], alch: [null, null], brew: { power: 0, skin: 0, renew: 0, fortune: 0 }, ammo: { arr: null, spl: null }, tal: {}, spec: [null, null],
     feats: {}, stat: { trips: 0, kills: 0, log0: 0, ore0: 0, bars: 0, made: [], far: 0, k: {}, above: 0, close: 0, falls: 0, rare: 0, chests: 0, goldChests: 0, cooked: 0, burnt: 0, ammo: 0, arch: 0, sorc: 0, gold: 0, purse: 0 }
   };
 }
@@ -19,10 +19,10 @@ let S = null, memorySave = null;
 
 // ---------- The Forge only works while the game is open and on screen ----------
 let beat = Date.now(); // the last moment the game was open
-const JOB_LISTS = ['smelt', 'smith', 'cook', 'arrow', 'spell'];
+const JOB_LISTS = ['smelt', 'smith', 'cook', 'arrow', 'spell', 'alch'];
 function pauseForge(ms) {
-  if (!S || ms <= 0 || shop.has('night_shift')) return; // Night Shift: time away counts as work
-  S.smelt.concat(S.smith, S.cook, S.arrow, S.spell).forEach((j) => { if (j) j.start += ms; });
+  if (!S || ms <= 0 || member()) return; // Guild members: time away counts as work
+  JOB_LISTS.flatMap((k) => S[k]).forEach((j) => { if (j) j.start += ms; });
 }
 function heartbeat() { if (document.hidden) return; const t = now(), gap = t - beat; if (gap > 4000) pauseForge(gap); beat = t; }
 
@@ -43,6 +43,7 @@ function load() {
     S.smith = S.smith.map((j) => (j && !j.each ? { m: j.m, slot: j.slot, n: 1, all: 1, each: Math.max(1, j.total), start: j.end - j.total * 1000 } : j)); // from when the anvil made one piece at a time
     if (!S.ammo || Array.isArray(S.ammo)) S.ammo = { arr: null, spl: null, ...(S.ammo ? { [S.ammo[0].slice(0, 3)]: S.ammo } : {}) }; // from when there was one spot for both
     if (!d.roomy) S.bagSize = Math.min(35, (d.bagSize || 10) + 10); // bags used to start at 10 slots
+    for (const k in S.sk) { const q = S.sk[k]; while (q[0] < MAX_SKILL && q[1] >= xpNeed(q[0], k)) { q[1] -= xpNeed(q[0], k); q[0]++; } } // XP saved up past an older max level
     beat = now(); pauseForge(beat - S.t);
     return true;
   } catch (e) { return false; }
@@ -53,7 +54,7 @@ function wipe() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* noth
 const gearVal = (b, t) => Math.round(b * (1 + 0.6 * t)), bowVal = (t) => Math.ceil(gearVal(5, t) * 0.6); // a bow or staff has 60% of a sword's damage, its arrow or spell brings the rest
 function item(id) {
   const s = S ? S.sex : 'm';
-  if (GOODS[id]) { const g = GOODS[id]; return { id, name: g[0], sheet: potHeal(id) ? 'food' : 'goods', x: g[1], y: potHeal(id) ? 2 : 0, type: g[2], sell: g[3], note: g[4], cap: g[2] === 'Potion' ? 5 : g[2] === 'Loot' ? 20 : 1, bankCap: g[2] === 'Potion' ? 20 : g[2] === 'Loot' ? 100 : 1, slot: g[2] === 'Necklace' ? 'Necklace' : null, stat: g[2] === 'Necklace' ? 'Health' : null, val: id === 'pendant' ? 40 : 10 }; }
+  if (GOODS[id]) { const g = GOODS[id]; return { id, name: g[0], sheet: potHeal(id) ? 'food' : 'goods', x: g[1], y: potHeal(id) ? 2 : 0, type: g[2], sell: g[3], note: g[4], cap: g[2] === 'Potion' ? 5 : g[2] === 'Loot' ? 20 : 1, bankCap: g[2] === 'Potion' ? 20 : g[2] === 'Loot' ? 100 : 1, slot: g[2] === 'Necklace' ? 'Necklace' : null, stat: g[2] === 'Necklace' ? 'Health' : null, val: { pendant: 40, oathmark: 90 }[id] || 10 }; }
   const k = id.slice(0, 3), n = +id.slice(3);
   if (k === 'ore') return { id, name: ORES[n], sheet: 'start', x: 12 + n, y: 0, type: 'Resource', sell: SELL_ORE[n], cap: 20, bankCap: 100, note: 'Smelt it at the Forge.' };
   if (k === 'log') return { id, name: WOODS[n] + ' logs', sheet: 'goods', x: 1 + n, y: 0, type: 'Resource', sell: SELL_LOG[n], cap: 20, bankCap: 100, note: 'Fuel for the Forge, and used for buildings, shields and handles.' };
@@ -108,11 +109,10 @@ const combatLevel = (s) => Math.floor((s.sk.prec[0] + s.sk.guard[0] + s.sk.vit[0
 const skillName = (k) => SKILLS.find((q) => q[0] === k)[1];
 let onLevel = () => {};
 function gainXp(k, n) {
-  const q = S.sk[k]; if (q[0] >= MAX_SKILL) return;
+  const q = S.sk[k]; // at the max level XP keeps adding up: it counts on the leaderboards, and turns into levels if the max ever goes up
   const before = combatLevel(S); q[1] += Math.round(n);
   let up = false;
   while (q[0] < MAX_SKILL && q[1] >= xpNeed(q[0], k)) { q[1] -= xpNeed(q[0], k); q[0]++; up = true; }
-  if (q[0] >= MAX_SKILL) q[1] = 0;
   if (up) onLevel(k, q[0], combatLevel(S) > before ? combatLevel(S) : 0);
 }
 const rank = (id) => S.tal[id] || 0;
@@ -141,17 +141,17 @@ const attack = () => (twoHands() ? (ammoOk() ? eqVal('Weapon') + item(held()[0])
 const defence = () => Math.round(['Head', 'Chest', 'Legs', 'Hands', 'Boots'].reduce((a, k) => a + eqVal(k), 0) * (1 + 0.06 * rank(13)));
 const maxHp = () => Math.round((50 + 5 * S.sk.vit[0] + eqVal('Necklace')) * (1 + 0.04 * rank(18)));
 // Every attack is a dice roll from 1 up to a max hit. Max hit = weapon and its skill only. Precision never changes damage, only the hit or miss roll
-const maxHit = () => Math.max(2, Math.round((2 + attack()) * 1.9 * style().hit * (1 + 0.04 * (S.sk[dmgSkill()][0] - 1)) * (1 + 0.04 * rank(0))));
+const maxHit = () => Math.max(2, Math.round((2 + attack()) * 1.9 * style().hit * (1 + 0.04 * (S.sk[dmgSkill()][0] - 1)) * (1 + 0.04 * rank(0)) * (brewed('power') ? BREW_HIT : 1)));
 const MOB_HIT = 2.25, MOB_HP = 1.15; // how hard monsters hit and how much health they have
 const SLOW_HEAL = 0.0015; // share of your health that comes back each second when nothing is chasing you: about 11 minutes from empty to full
-const mobMaxHit = (m) => (3 + m.lv * 1.02) * MOB_HIT * (m.k === 'bear' ? 1.25 : (m.d.hit || 1) * (m.d.row > 4 || m.d.boss !== undefined ? DUN_HIT : 1)); // before Guard, armor and shield
+const mobMaxHit = (m) => (3 + m.lv * 1.02) * MOB_HIT * (m.pow || 1) * (m.k === 'bear' ? 1.25 : (m.d.hit || 1) * (m.d.row > 4 || m.d.boss !== undefined ? DUN_HIT : 1)); // before Guard, armor and shield
 const roll = (max) => 1 + Math.floor(Math.random() * Math.max(1, Math.round(max)));
 const critChance = () => 0.05 + 0.03 * rank(2);
 // The three trained skills each do one job:
 // Precision = how often you hit. It is weighed against the monster's level: 80% when evenly matched, 3% per level either way
 const hitChance = (mlv) => clamp(0.8 + 0.03 * (S.sk.prec[0] - mlv / 2), 0.35, 0.97);
 // Might = how hard you hit (maxHit above). Guard = how hard you get hit: each level takes a cut on top of armor
-const takenScale = () => 100 / (100 + defence() * 5) / (1 + 0.04 * (S.sk.guard[0] - 1)) * (1 - 0.03 * rank(9));
+const takenScale = () => 100 / (100 + defence() * 5) / (1 + 0.04 * (S.sk.guard[0] - 1)) * (1 - 0.03 * rank(9)) * (brewed('skin') ? BREW_GUARD : 1);
 const blockChance = () => (S.eq.Shield ? Math.min(0.6, 0.1 + 0.01 * eqVal('Shield') + 0.04 * rank(11)) : 0); // shields block by themselves
 const blockScale = () => 0.5 - 0.25 * rank(17);
 const dodgeChance = () => 0.03 + 0.04 * rank(20);
@@ -241,7 +241,7 @@ const smeltSecs = (m) => Math.round(SMELT_MIN[m] * 60 * forgeSpeed());
 const smithSecs = (m, slot) => Math.round(SMITH_MIN[m] * 60 * smithNeed(m, slot)[0][1] * forgeSpeed());
 // Where new work goes: an empty place first, otherwise the queue already making the same thing (the shorter one). -1 = busy with something else
 function jobPlace(kind, m, slot) {
-  const max = kind === 'cook' ? fires() : BENCH[kind] ? 2 : jobSlots(); for (let i = 0; i < max; i++) if (!S[kind][i]) return i;
+  const max = kind === 'cook' ? fires() : BENCH[kind] || kind === 'alch' ? 2 : jobSlots(); for (let i = 0; i < max; i++) if (!S[kind][i]) return i;
   let b = -1; if (slot !== 'Bag') for (let i = 0; i < max; i++) { const j = S[kind][i]; if (j.m === m && j.slot === slot && (b < 0 || j.n < S[kind][b].n)) b = i; } return b;
 }
 const jobAdds = (kind, m, slot) => { const i = jobPlace(kind, m, slot); return i >= 0 && !!S[kind][i]; }; // true = it joins a queue
@@ -266,7 +266,7 @@ const doneBars = (j) => clamp(Math.floor((now() - j.start) / (j.each * 1000)), 0
 const nextBar = (j) => j.start + (doneBars(j) + 1) * j.each * 1000;
 const readyCount = () => S.smelt.concat(S.smith).reduce((a, j) => a + (j ? doneBars(j) : 0), 0);
 function collect(kind, i) {
-  if (kind === 'cook') return takeFood(i); if (BENCH[kind]) return takeMade(kind, i);
+  if (kind === 'alch') return takeBrew(i); if (kind === 'cook') return takeFood(i); if (BENCH[kind]) return takeMade(kind, i);
   const j = S[kind][i]; if (!j || doneBars(j) < 1) return '';
   const g = Math.floor(j.m / 2) + 1;
   if (kind === 'smelt') {
@@ -315,6 +315,20 @@ function takeMade(kind, i) {
   addTo('bag', id, got * PACK); if (isAmmo(id)) S.stat.ammo += got * PACK; gainXp('craft', got * packSecs(j.slot, j.m) / 60 * CRAFT_XP[craftTier(j.slot, j.m)]);
   j.n -= got; j.start += got * j.each * 1000; if (j.n < 1) S[kind][i] = null; return '+' + got * PACK + ' ' + item(id).name + (got < d ? '. Bag is full' : '');
 }
+// ---------- The Alchemy House: two cauldrons, for guild members ----------
+const brewNeed = (m) => [['vial', 1], ...RECIPES[m][2]], brewWhy = (m) => (S.sk.alch[0] < RECIPES[m][1] ? 'Needs Alchemy level ' + RECIPES[m][1] + '.' : '');
+const maxBrew = (m) => Math.min(jobRoom('alch', m), ...brewNeed(m).map(([id, c]) => Math.floor(count(id) / c))), brewReady = () => S.alch.reduce((a, j) => a + (j ? doneBars(j) : 0), 0);
+function startBrew(m, n) {
+  if (!member() || brewWhy(m) || n < 1 || n > maxBrew(m)) return false; brewNeed(m).forEach(([id, c]) => take(id, c * n)); addJob('alch', m, n, RECIPES[m][4]); return true;
+}
+function takeBrew(i) { // finished brews are yours, even if the membership has ended
+  const j = S.alch[i]; if (!j || doneBars(j) < 1) return ''; const [id, , , makes, , xp] = RECIPES[j.m], d = doneBars(j); let got = 0;
+  while (got < d && room(S.bag, S.bagSize, id) + room(S.bank, bankSize(), id, true) >= makes) { const l = addTo('bag', id, makes); if (l) addTo('bank', id, l); got++; }
+  if (!got) return 'Bag and Bank are full. Make some room first.'; gainXp('alch', got * xp); j.n -= got; j.start += got * j.each * 1000; if (j.n < 1) S.alch[i] = null;
+  return '+' + got * makes + ' ' + item(id).name + (got * makes > 1 ? 's' : '') + (got < d ? '. No room for the rest' : '');
+}
+const brewed = (k) => S.brew[k] > 0, anyBrew = () => Object.values(S.brew).some((t) => t > 0); // the time only runs while you are out exploring
+function drinkBrew(id) { takeFrom('bag', id, 1); const [secs, l] = BREWS[id]; l.forEach((k) => { S.brew[k] = Math.max(S.brew[k], secs); }); return item(id).name + ' is working'; }
 // The food or potion to use now: the smallest one that is enough, or the biggest you carry
 function bestHeal(list) { const l = list.filter(([id]) => countIn('bag', id)), miss = maxHp() - S.hp; return l.length ? (l.find(([, h]) => h >= miss) || l[l.length - 1])[0] : null; }
 const bestFood = () => bestHeal(FOODS.map((f, i) => ['eat' + i, f[2]])), bestPotion = () => bestHeal(POTIONS);
@@ -348,9 +362,9 @@ function awayReward() {
 // ---------- Chests ----------
 function rollChest() { let r = Math.random() * 100; for (let t = CHESTS.length - 1; t > 0; t--) { if (r < CHESTS[t][1]) return t; r -= CHESTS[t][1]; } return 0; }
 function fillChest(t, lv) { // [[item, amount]...], gold always first. A gold chest always holds a piece of Hardened Copper gear
-  const between = (a, b) => a + Math.floor(Math.random() * (b - a + 1)), out = [['gold', Math.round((6 + lv * 2.5) * CHESTS[t][3] * (0.75 + Math.random() * 0.5))]], l = CHEST_LOOT[t].filter((q) => lv >= q[4]), gear = (m) => SMITH_ORDER[Math.floor(Math.random() * SMITH_ORDER.length)] + ':' + m;
-  if (t === 3) out.push([gear(1), 1]);
-  while (out.length <= CHESTS[t][2] && l.length) { let r = Math.random() * l.reduce((a, q) => a + q[3], 0), i = 0; while (i < l.length - 1 && (r -= l[i][3]) > 0) i++; const [id, a, b] = l.splice(i, 1)[0]; out.push([id === 'gear0' ? gear(0) : id, between(a, b)]); }
+  const between = (a, b) => a + Math.floor(Math.random() * (b - a + 1)), out = [['gold', Math.round((6 + lv * 2.5) * CHESTS[t][3] * (0.75 + Math.random() * 0.5))]], l = (lv > 25 ? IRON_LOOT : CHEST_LOOT)[t].filter((q) => lv >= q[4]), gear = (m) => SMITH_ORDER[Math.floor(Math.random() * SMITH_ORDER.length)] + ':' + m;
+  if (t === 3) out.push([gear(lv > 35 ? 3 : lv > 25 ? 2 : 1), 1]);
+  while (out.length <= CHESTS[t][2] && l.length) { let r = Math.random() * l.reduce((a, q) => a + q[3], 0), i = 0; while (i < l.length - 1 && (r -= l[i][3]) > 0) i++; const [id, a, b] = l.splice(i, 1)[0]; out.push([/^gear/.test(id) ? gear(+id[4]) : id, between(a, b)]); }
   return out;
 }
 // Takes what fits. What doesn't fit stays in the chest
@@ -362,7 +376,7 @@ function emptyChest(o) {
 // What comes back: everything for the pieces that are not finished yet. A log that is already burning under food is gone
 function jobRefund(kind, j) {
   const n = j.n - doneBars(j); if (kind === 'cook') return [['raw' + j.m, n], [fuelLog(j.m), Math.floor(n / FOOD_PER_LOG)]].filter((q) => q[1] > 0);
-  return (BENCH[kind] ? makeNeed(j.slot, j.m) : kind === 'smelt' ? smeltNeed(j.m) : smithNeed(j.m, j.slot)).map(([id, c]) => [id, c * n]);
+  return (kind === 'alch' ? brewNeed(j.m) : BENCH[kind] ? makeNeed(j.slot, j.m) : kind === 'smelt' ? smeltNeed(j.m) : smithNeed(j.m, j.slot)).map(([id, c]) => [id, c * n]);
 }
 function cancelJob(kind, i) {
   if (!S[kind][i]) return ''; if (doneBars(S[kind][i])) collect(kind, i); const j = S[kind][i]; if (!j) return 'It was already finished';

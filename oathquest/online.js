@@ -2,10 +2,13 @@
 // ---------- Names and leaderboards, kept online ----------
 const FIREBASE = { apiKey: 'AIzaSyAuAi45DOs_s1-gbW0a8_UEFJ0I4_G5vlU', authDomain: 'oathquest-5b6a0.firebaseapp.com', projectId: 'oathquest-5b6a0', appId: '1:1010162607611:web:9803b3b2fa1ecd27f8175e' };
 const HIDE_AT = 3, BOARD_SIZE = 100, SEND_EVERY = 300; // reports before a name is covered up, players on a board, seconds between sending scores
-const NET_CAP = { mine: [15800000, 40], wood: [15800000, 40], smith: [270000, 1], cook: [2700000, 7], craft: [810000, 3] }; // most XP there can be, most XP a second. The same numbers are in the database's rules
-const BOARDS = [['tot', 'Total level'], ['dun', 'Gatehall time'], ['pts', 'Achievements'], ...SKILLS.map(([k, n]) => [k, n])];
+const NET_MOST = 1000000000, NET_RATE = { mine: 40, wood: 40, smith: 1, cook: 7, craft: 3, alch: 2 }; // most XP on a board, most XP a second (5 for combat skills). The same numbers are in the database's rules
+const BOARDS = [['cmb', 'Combat level'], ['dun', 'Gatehall time'], ['pts', 'Achievements'], ...SKILLS.map(([k, n]) => [k, n])];
 const allXp = (k) => { const [lv, xp] = S.sk[k]; let t = xp; for (let l = 1; l < lv; l++) t += xpNeed(l, k); return Math.round(t); };
 const lvOf = (k, xp) => { let l = 1; while (l < MAX_SKILL && xp >= xpNeed(l, k)) { xp -= xpNeed(l, k); l++; } return l; };
+
+// The combat board sorts by combat level first and combat XP second, both kept in one number
+const CMB = 10000000000, cmbOf = (sk) => { const xp = sk.prec + sk.guard + sk.vit + Math.max(...DAMAGE.map((k) => sk[k])), l = (k) => lvOf(k, sk[k]); return xp ? Math.floor((l('prec') + l('guard') + l('vit') + Math.max(...DAMAGE.map(l))) / 2) * CMB + xp : 0; };
 
 const net = (() => {
   const on = /(^|\.)github\.io$/.test(location.hostname) || location.hostname === 'localhost'; // only the game's own web page can reach the database
@@ -45,15 +48,18 @@ const net = (() => {
   const set = (p, o, times = []) => ({ update: { name: path(p), fields: encAll(o) }, updateMask: { fieldPaths: Object.keys(o) }, currentDocument: { exists: true }, ...(times.length ? { updateTransforms: times.map((f) => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })) } : {}) });
   const del = (p) => ({ delete: path(p) });
 
+  let plain = false; // true = the database still has its older rules, so leave out what they do not know
+  const orPlain = async (f) => { try { return await f(); } catch (e) { if (e.code !== 403 || plain) throw e; plain = true; try { return await f(); } catch (q) { plain = false; throw q; } } };
   const counts = () => S && !S.trial && !S.cheated; // heroes helped by the test buttons stay off the boards
   function scores(born) { // never more than the rules allow; a hero from before the leaderboards catches up by itself
     const secs = born ? Math.max(0, (Date.now() + skew - born) / 1000 - 10) : 0, sk = {}; let tot = 0;
-    SKILLS.forEach(([k]) => { const [most, rate] = NET_CAP[k] || [1640000, 5]; sk[k] = counts() ? Math.min(allXp(k), most, Math.floor(5000 + rate * secs)) : 0; tot += sk[k]; });
-    return { sk, tot, dun: counts() && S.dun.best >= 120 ? Math.min(36000, Math.round(S.dun.best)) : 0, pts: counts() ? Math.min(5000, featPoints()) : 0 };
+    SKILLS.forEach(([k]) => { sk[k] = counts() ? Math.min(allXp(k), NET_MOST, Math.floor(5000 + (NET_RATE[k] || 5) * secs)) : 0; if (k !== 'alch') tot += sk[k]; });
+    const cmb = cmbOf(sk); if (plain) delete sk.alch; return { sk, tot, ...(plain ? {} : { cmb }), dun: counts() && S.dun.best >= 120 ? Math.min(36000, Math.round(S.dun.best)) : 0, pts: counts() ? Math.min(5000, featPoints()) : 0 };
   }
 
   // Take a name. Answers 'ok', 'taken' or 'used' (no name change left). Throws without internet
-  async function claim(name, why) { // why: new = a new hero, change = the same hero, old = a hero whose name isn't kept online yet
+  const claim = (name, why) => orPlain(() => claimNow(name, why));
+  async function claimNow(name, why) { // why: new = a new hero, change = the same hero, old = a hero whose name isn't kept online yet
     await token(); const key = names.key(name), [p, n] = await get('players/' + id.uid, 'names/' + key);
     if (n && n.uid !== id.uid) return 'taken'; me = p;
     const fresh = why === 'new' || (why === 'old' && p && !p.bad); if (p && p.name === name && why !== 'new') return 'ok';
@@ -74,7 +80,7 @@ const net = (() => {
   async function send(now_) {
     if (!on || !S || S.trial || !S.name || !S.claimed) return ''; if (!now_ && Date.now() - sentAt < SEND_EVERY * 1000) return ''; sentAt = Date.now();
     if (!me) { await token(); [me] = await get('players/' + id.uid); if (!me) return 'gone'; if (me.bad) return 'bad'; }
-    const s = scores(me.born), as = JSON.stringify(s); if (as === sentAs) return ''; await commit([set('players/' + id.uid, s, ['at'])]); sentAs = as; Object.assign(me, s); return 'sent';
+    let s = scores(me.born); const as = JSON.stringify(s); if (as === sentAs) return ''; await orPlain(() => { s = scores(me.born); return commit([set('players/' + id.uid, s, ['at'])]); }); sentAs = as; Object.assign(me, s); return 'sent';
   }
 
   // Time played, for the owner only: minutes, days and combat level under the hero's name
@@ -83,12 +89,13 @@ const net = (() => {
     await commit([{ update: { name: path('play/' + id.uid), fields: encAll({ name: S.name, first: p.first, last: p.last, days: p.days, total: Math.round(p.secs / 60), day: Math.round(p.day / 60), lv: combatLevel(S), iron: p.iron, test: !!S.cheated }) } }]);
   }
   const times = async () => (await call(':runQuery', { structuredQuery: { from: [{ collectionId: 'play' }], orderBy: [{ field: { fieldPath: 'last' }, direction: 'DESCENDING' }], limit: 300 } })).filter((q) => q.document).map((q) => read(q.document));
-  const field = (b) => ['tot', 'dun', 'pts'].includes(b) ? b : 'sk.' + b, val = (p, b) => (b in p ? p[b] : p.sk ? p.sk[b] : 0) || 0;
+  const field = (b) => ['cmb', 'dun', 'pts'].includes(b) ? b : 'sk.' + b, val = (p, b) => (b in p ? p[b] : p.sk ? p.sk[b] : 0) || 0;
   const more = (f, op, v) => ({ fieldFilter: { field: { fieldPath: f }, op, value: { integerValue: String(v) } } });
   async function board(b) {
     const old = boards[b]; if (old && Date.now() - old.at < 600000) return Object.assign(old, { mine: me ? val(me, b) : 0 });
     const f = field(b), up = b === 'dun', r = await call(':runQuery', { structuredQuery: { from: [{ collectionId: 'players' }], where: more(f, 'GREATER_THAN', 0), orderBy: [{ field: { fieldPath: f }, direction: up ? 'ASCENDING' : 'DESCENDING' }], limit: BOARD_SIZE } });
-    const rows = r.filter((q) => q.document).map((q) => read(q.document)); let rank = rows.findIndex((p) => p.uid === id.uid) + 1; const mine = me ? val(me, b) : 0;
+    const rows = r.filter((q) => q.document).map((q) => read(q.document)).filter((p) => b !== 'cmb' || cmbOf(p.sk) === p.cmb); // a level that does not fit its own XP was made up
+    let rank = rows.findIndex((p) => p.uid === id.uid) + 1; const mine = me ? val(me, b) : 0;
     if (!rank && mine) { const w = up ? { compositeFilter: { op: 'AND', filters: [more(f, 'GREATER_THAN', 0), more(f, 'LESS_THAN', mine)] } } : more(f, 'GREATER_THAN', mine); const c = await call(':runAggregationQuery', { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'players' }], where: w }, aggregations: [{ alias: 'n', count: {} }] } }); rank = +c[0].result.aggregateFields.n.integerValue + 1; }
     return boards[b] = { at: Date.now(), rows, rank, mine };
   }

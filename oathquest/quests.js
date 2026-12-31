@@ -145,15 +145,16 @@ function plural(id, n) { const s = item(id).name; return n === 1 || /s$|ore$/.te
 function needLabel(n) {
   if (n.t === 'give') return 'Bring ' + n.n + ' ' + plural(n.id, n.n).toLowerCase();
   if (n.t === 'gather') return (n.id.startsWith('ore') ? 'Mine ' : 'Chop ') + n.n + ' ' + item(n.id).name.toLowerCase();
-  if (n.t === 'kill') return 'Defeat ' + n.n + ' ' + { boar: 'boars', wolf: 'wolves', spider: 'spiders', bear: 'bears' }[n.k];
+  if (n.t === 'kill') return 'Defeat ' + n.n + ' ' + { boar: 'boars', wolf: 'wolves', spider: 'spiders', bear: 'bears', bat: 'cave bats', gob: 'goblins', spear: 'goblin spearmen', troll: 'cave trolls', golem: 'rock golems' }[n.k];
   if (n.t === 'elite') return (n.k === 'guardian' ? 'Free ' : 'Defeat ') + ELITES[n.k].name + ' (' + ELITES[n.k].where + ')';
-  if (n.t === 'wear') return 'Wear a full ' + (n.m ? 'Hardened Copper' : 'copper') + ' set' + (n.m ? '' : ' or better');
+  if (n.t === 'wear') return 'Wear a full ' + (n.m ? METALS[n.m] : 'copper') + ' set' + (n.m ? '' : ' or better');
   return n.text;
 }
 const needOk = (q, i) => needHave(q, i) >= needMax(q.need[i]);
 const qReady = (q) => qOn(q.id) && q.need.every((n, i) => needOk(q, i));
-const qOpen = (q) => !qDone(q.id) && !qOn(q.id) && (!q.after || qDone(q.after)) && combatLevel(S) >= q.lv; // can be accepted now
-const qLater = (q) => !qDone(q.id) && !qOn(q.id) && (!q.after || qDone(q.after)) && combatLevel(S) < q.lv; // next, but the player is too low
+const qNear = (q) => !q.z || zoneOpen(q.z); // quests of a land you cannot enter yet stay hidden
+const qOpen = (q) => qNear(q) && !qDone(q.id) && !qOn(q.id) && (!q.after || qDone(q.after)) && combatLevel(S) >= q.lv; // can be accepted now
+const qLater = (q) => qNear(q) && !qDone(q.id) && !qOn(q.id) && (!q.after || qDone(q.after)) && combatLevel(S) < q.lv; // next, but the player is too low
 const npcMark = (k) => { const l = QUESTS.filter((q) => q.npc === k); return l.some(qReady) ? '?' : l.some(qOpen) ? '!' : l.some((q) => qOn(q.id)) ? '...' : ''; };
 
 function questEvent(t, key, n = 1) { // called by the game when something happens
@@ -162,25 +163,25 @@ function questEvent(t, key, n = 1) { // called by the game when something happen
   return hit;
 }
 function questFind(x, y) {
-  for (const id in S.q.on) { const q = quest(id); if (q) q.need.forEach((d, i) => { if (d.t === 'find' && !S.q.on[id][i] && Math.hypot(x - d.x, y - d.y) < d.r) { S.q.on[id][i] = 1; ui.toast(qReady(q) ? 'Found it! Go back to ' + NPCS[q.npc].name : 'Found it!'); ui.hudBuild(); } }); }
+  for (const id in S.q.on) { const q = quest(id); if (q && (q.z || 0) === Z.zone) q.need.forEach((d, i) => { if (d.t === 'find' && !S.q.on[id][i] && Math.hypot(x - d.x, y - d.y) < d.r) { S.q.on[id][i] = 1; ui.toast(qReady(q) ? 'Found it! Go back to ' + NPCS[q.npc].name : 'Found it!'); ui.hudBuild(); } }); }
 }
-function acceptQuest(id) { const q = quest(id); if (!q || !qOpen(q)) return false; S.q.on[id] = q.need.map(() => 0); return true; }
+function acceptQuest(id) { const q = quest(id); if (!q || !qOpen(q)) return false; S.q.on[id] = q.need.map(() => 0); Z.people = null; return true; }
 function finishQuest(id, skill) {
   const q = quest(id); if (!q || !qReady(q) || (q.pick && !TRAIN.includes(skill))) return null;
   const extra = (q.items || []).filter(([i, n]) => room(S.bag, S.bagSize, i) < n && !q.need.some((d) => d.t === 'give'));
   if (extra.length) return 'Make some room in your bag first';
   q.need.forEach((d) => { if (d.t === 'give') take(d.id, d.n); });
-  delete S.q.on[id]; S.q.done.push(id); S.gold += q.gold || 0; if (q.seal) S.q.seal = q.seal;
+  delete S.q.on[id]; S.q.done.push(id); Z.people = null; S.gold += q.gold || 0; if (q.seal) S.q.seal = q.seal;
   (q.items || []).forEach(([i, n]) => { const l = addTo('bag', i, n); if (l) addTo('bank', i, l); });
   for (const k in q.xp || {}) gainXp(k, q.xp[k]); if (q.pick) gainXp(skill, q.pick); return '';
 }
 function trackedQuest() { // the one shown on screen: ready first, then the main story
-  const l = Object.keys(S.q.on).map(quest).filter(Boolean); return l.find(qReady) || l.find((q) => q.main) || l[0] || null;
+  const all = Object.keys(S.q.on).map(quest).filter(Boolean), here = all.filter((q) => (q.z || 0) === Z.zone), l = here.length ? here : all; return l.find(qReady) || l.find((q) => q.main) || l[0] || null;
 }
 function questLine() {
   const q = trackedQuest();
   if (q) { if (qReady(q)) return q.name + ': return to ' + NPCS[q.npc].name; const i = q.need.findIndex((n, j) => !needOk(q, j)), n = q.need[i]; return needLabel(n) + (needMax(n) > 1 ? ' (' + needHave(q, i) + '/' + needMax(n) + ')' : ''); }
-  const o = QUESTS.find((x) => x.main && qOpen(x)) || QUESTS.find(qOpen); if (o) return 'Talk to ' + NPCS[o.npc].name + ' ' + NPCS[o.npc].where;
+  const here = (x) => qOpen(x) && (x.z || 0) === Z.zone, o = QUESTS.find((x) => x.main && here(x)) || QUESTS.find(here) || QUESTS.find((x) => x.main && qOpen(x)) || QUESTS.find(qOpen); if (o) return 'Talk to ' + NPCS[o.npc].name + ' ' + NPCS[o.npc].where + ((o.z || 0) === Z.zone ? '' : ', ' + ZONES[o.z || 0][0]);
   const w = QUESTS.find(qLater); return w ? 'Next quest at combat level ' + Math.min(...QUESTS.filter(qLater).map((x) => x.lv)) : Object.keys(S.q.on).length ? '' : S.dun.clears ? '' : 'The gate is open. Enter the dungeon';
 }
 const rewardText = (q) => [...(q.pick ? [num(q.pick) + ' XP for a combat skill you pick'] : []), ...Object.entries(q.xp || {}).map(([k, n]) => num(n) + ' ' + skillName(k) + ' XP'), ...(q.gold ? [num(q.gold) + ' gold'] : []), ...(q.items || []).map(([i, n]) => n + ' ' + plural(i, n)), ...(q.seal ? ['A piece of the seal'] : [])];
@@ -188,6 +189,7 @@ const rewardText = (q) => [...(q.pick ? [num(q.pick) + ' XP for a combat skill y
 // Rare finds: finished gear, so fighters do not have to craft. Chance per monster defeated
 function rareDrop(m) {
   const lucky = 1 + 0.2 * rank(26), slots = SMITH_ORDER, any = () => slots[Math.floor(Math.random() * slots.length)];
+  if (m.d.zone) { if (Math.random() < (m.lv >= 37 ? 1 / 500 : 0) * lucky) return any() + ':3'; return Math.random() < 1 / 260 * lucky ? any() + ':2' : null; }
   if (Math.random() < (m.lv >= 13 ? 1 / 500 : 0) * lucky || (m.rare && Math.random() < 0.2 * lucky)) return any() + ':1';
   if (Math.random() < 1 / 220 * lucky) return any() + ':0'; return null;
 }

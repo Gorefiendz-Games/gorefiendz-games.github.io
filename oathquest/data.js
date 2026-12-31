@@ -10,7 +10,7 @@ const MAX_SKILL = 50, MAX_BUILDING = 10;
 const NOTICE_PER_LEVEL = 0.05, NOTICE_MAX = 2; // each level a monster is above you: notices you 5% further away, up to double
 const DEEP_LEVELS = 4; // monsters more than this many levels above you swarm and chase you down
 const SAFE_LEVELS = 3; // monsters stop attacking you once you are this many levels above them
-const LOAD_SECONDS = { game: 6, zone: 4.5, base: 3, dun: 4.5 };
+const LOAD_SECONDS = { game: 6, zone: 4.5, base: 3, dun: 4.5, iron: 4.5 };
 // Minutes for one bar, and minutes of smithing for each bar an item uses, by metal
 const SMELT_MIN = [3, 4, 6, 8, 10, 13, 16, 20], SMITH_MIN = [2, 2.5, 3, 3.5, 4, 4.5, 5, 6]; // minutes for one. A queue has no limit but your materials
 const BUILD_SECONDS = { 2: 600, 3: 1800, 4: 3600, 5: 7200, 6: 14400, 7: 28800, 8: 43200, 9: 64800, 10: 86400 };
@@ -26,8 +26,10 @@ const SKILLS = [
   ['cook', 'Cooking', 'Cook better food and burn less of it.', 'Cook raw food at the Cookhouse.'],
   ['arch', 'Archery', 'How hard you hit with a bow.', 'Hold a bow, train it, then defeat monsters.'],
   ['sorc', 'Sorcery', 'How hard you hit with a staff.', 'Hold a staff, train it, then defeat monsters.'],
-  ['craft', 'Crafting', 'Make better arrows and spells.', 'Make things at the Workshop.']
+  ['craft', 'Crafting', 'Make better arrows and spells.', 'Make things at the Workshop.'],
+  ['alch', 'Alchemy', 'Turn what monsters drop into potions.', 'Brew potions at the Alchemy House. Guild members only.']
 ];
+const SCORED = SKILLS.filter(([k]) => k !== 'alch'); // Alchemy comes with the membership, so it stays out of achievements about every skill
 const DAMAGE = ['might', 'arch', 'sorc'], COMBAT = ['prec', ...DAMAGE, 'guard', 'vit'], TRAIN = ['prec', ...DAMAGE, 'guard']; // only your best damage skill counts for the combat level
 // The three ways to fight, by damage skill. range 0 = walk up to it. Magic is slow and heavy, bows are quick, swords leave a hand free for a shield
 const STYLE = { might: { swing: 1.1, hit: 1, range: 0 }, arch: { swing: 1.1, hit: 1, range: 190, ammo: 'arr', weapon: 'bow', out: 'arrows' }, sorc: { swing: 1.6, hit: 1.45, range: 160, ammo: 'spl', weapon: 'staff', out: 'spells' } };
@@ -43,7 +45,7 @@ function combatNeed(lv) {
 }
 
 // Every skill takes about this many hours to reach 50. Skill level 13 comes after about 15 hours, 25 after 69, 38 after 178.
-const SKILL_HOURS = 330, hoursTo = (lv) => SKILL_HOURS * Math.pow((lv - 1) / (MAX_SKILL - 1), 2.197);
+const SKILL_HOURS = 330, hoursTo = (lv) => SKILL_HOURS * Math.pow((lv - 1) / 49, 2.197); // 49 stays as it is, even if the max level goes up later: old levels must keep their price
 const bestOf = (list, lv) => list.reduce((a, r, i) => (lv >= r ? i : a), 0);
 // XP an hour with the best tool and tree or rock for that level (0.55 s for each piece is walking and trips home; measured in play)
 const gatherRate = (lv) => { const t = bestOf(GATHER_REQ, lv), v = lv < 3 ? 1 : TOOL_SPEED[bestOf(METAL_LV, lv)]; return 3600 * GATHER_XP[t] / (GATHER_BASE[t] / (v * (1 + 0.02 * (lv - 1))) + 0.55); };
@@ -54,7 +56,20 @@ const PACK = 100, CRAFT_SEC = [60, 70, 80, 95, 110, 130, 150, 180], CRAFT_XP = [
 const craftRate = (lv) => 60 * CRAFT_XP[bestOf(METAL_LV, lv)] * 1.4; // XP an hour with one bench always busy and the other some of the time
 const SPELLS = ['Copper Spark', 'Thorn Bolt', 'Iron Shock', 'Red Flame', 'Silver Frost', 'Moon Beam', 'Shadow Blast', 'Night Storm'];
 const BENCH = { arrow: ['tip', 'sha', 'arr'], spell: ['dus', 'pap', 'spl'] };
-const craftNeed = (lv, k) => Math.max(20, Math.round((hoursTo(lv + 1) - hoursTo(lv)) * (k === 'smith' ? smithRate(lv) : k === 'cook' ? cookRate(lv) : k === 'craft' ? craftRate(lv) : gatherRate(lv)) / 10) * 10);
+const craftNeed = (lv, k) => Math.max(20, Math.round((hoursTo(lv + 1) - hoursTo(lv)) * (k === 'smith' ? smithRate(lv) : k === 'cook' ? cookRate(lv) : k === 'craft' ? craftRate(lv) : k === 'alch' ? alchRate(lv) : gatherRate(lv)) / 10) * 10);
+
+// ---------- Alchemy: one glass vial and some monster drops make a few potions ----------
+const VIAL_RATE = 0.02, BREW_XP_VIALS = 4; // chance for any monster to drop a vial, and about how many that is an hour
+// [potion, Alchemy level, what goes in besides the vial, how many it makes, seconds, XP]
+const RECIPES = [
+  ['potion', 1, [['bones', 6]], 5, 120, 60], ['power', 1, [['fang', 4]], 3, 150, 70], ['skin', 7, [['pelt', 5]], 3, 150, 90],
+  ['big', 10, [['pelt', 3], ['fang', 2]], 5, 180, 110], ['renew', 13, [['trinket', 5]], 3, 180, 135], ['fortune', 19, [['tusk', 4]], 3, 210, 170],
+  ['champ', 25, [['core', 3]], 3, 240, 220], ['great', 28, [['tusk', 3], ['trinket', 3]], 5, 240, 260], ['supreme', 40, [['core', 4], ['tusk', 2]], 5, 300, 340]
+];
+// What the brewed potions do: [seconds, which effects]
+const BREWS = { power: [300, ['power']], skin: [300, ['skin']], renew: [300, ['renew']], fortune: [600, ['fortune']], champ: [300, ['power', 'skin']] };
+const BREW_HIT = 1.1, BREW_GUARD = 0.9, BREW_GOLD = 1.25, BREW_HEAL = 0.005; // damage you deal, damage you take, gold from monsters, share of health back each second
+const alchRate = (lv) => BREW_XP_VIALS * RECIPES.reduce((a, q) => (lv >= q[1] ? Math.max(a, q[5]) : a), 0);
 
 // slot: [name for gear, stat, base value, bars, logs, column in the metal sheet]
 const GEAR = {
@@ -80,7 +95,7 @@ const COOK_GETS = { 2: 'Grilled steak', 3: 'Crispy bat wing', 4: 'Mushroom stew'
 const FORGE_GETS = { 2: 'Hardened Copper', 3: 'Iron and the 25-slot bag', 4: 'Redsteel', 5: '2nd smelting job and 2nd smithing job', 6: 'Silver and the 30-slot bag', 7: 'Moonsteel', 8: 'Obsidian and the 35-slot bag', 9: 'Nightsteel', 10: 'Jobs take half the time' };
 
 const ZONES = [
-  ['Greenwood', 1, 'Copper, oak', 'Boars, wolves, spiders, bears'], ['Iron Hills', 25, 'Iron, pine', 'Cave bats, rock golems'],
+  ['Greenwood', 1, 'Copper, oak', 'Boars, wolves, spiders, bears'], ['Iron Hills', 25, 'Iron, pine', 'Bats, goblins, trolls, golems'],
   ['Frostpeak', 50, 'Silver, frostwood', 'Ice wolves, frost giants'], ['Ashlands', 75, 'Obsidian, emberwood', 'Fire imps, lava beasts']
 ];
 
@@ -148,7 +163,10 @@ const CHEST_LOOT = [
 
 const GOODS = {
   bones: ['Bones', 9, 'Loot', 3, 'Two of these turn a copper bar into Hardened Copper.'], pelt: ['Pelt', 10, 'Loot', 8, 'Sell it at the Shop.'], fang: ['Fang', 11, 'Loot', 12, 'Sell it at the Shop.'],
-  potion: ['Health potion', 0, 'Potion', 3, 'Heals 40 health at once.'], big: ['Strong potion', 1, 'Potion', 10, 'Heals 75 health at once.'], great: ['Great potion', 2, 'Potion', 22, 'Heals 120 health at once.'], supreme: ['Supreme potion', 3, 'Potion', 45, 'Heals 180 health at once.'], tonic: ['Swift tonic', 7, 'Potion', 20, 'Move faster for one minute.'],
+  potion: ['Health potion', 0, 'Potion', 3, 'Heals 40 health at once.'], big: ['Strong health potion', 1, 'Potion', 10, 'Heals 75 health at once.'], great: ['Great health potion', 2, 'Potion', 22, 'Heals 120 health at once.'], supreme: ['Supreme health potion', 3, 'Potion', 45, 'Heals 180 health at once.'], tonic: ['Swift tonic', 7, 'Potion', 20, 'Move faster for one minute.'],
+  vial: ['Glass vial', 17, 'Loot', 60, 'A rare find. Guild members brew potions with it at the Alchemy House.'],
+  power: ['Power potion', 18, 'Potion', 30, 'Deal 10% more damage for 5 minutes. Dungeon runs with it do not count for best time.'], skin: ['Stoneskin potion', 19, 'Potion', 30, 'Take 10% less damage for 5 minutes. Dungeon runs with it do not count for best time.'],
+  renew: ['Renewal potion', 20, 'Potion', 40, 'Heals you slowly for 5 minutes. Dungeon runs with it do not count for best time.'], fortune: ['Fortune potion', 21, 'Potion', 45, 'Monsters drop 25% more gold for 10 minutes. Dungeon runs with it do not count for best time.'], champ: ['Champion potion', 22, 'Potion', 60, 'Power and Stoneskin together for 5 minutes. Dungeon runs with it do not count for best time.'],
   charm: ['Traveller charm', 8, 'Necklace', 120, ''],
   pendant: ['Guardian pendant', 12, 'Necklace', 900, '']
 };
@@ -168,40 +186,44 @@ const FEATS = (() => {
   add(0, [
     ['k1', 'First Blood', 'Defeat a monster', 5, 1, kills], ['k100', 'Monster Hunter', 'Defeat 100 monsters', 10, 100, kills], ['k1000', 'Monster Slayer', 'Defeat 1,000 monsters', 25, 1000, kills], ['k10000', 'Terror of Greenwood', 'Defeat 10,000 monsters', 100, 10000, kills],
     ['boar', 'Boar Trouble', 'Defeat 250 wild boars', 10, 250, kind('boar')], ['wolf', 'Leader of the Pack', 'Defeat 250 wolves', 20, 250, kind('wolf')], ['spider', 'Web Cutter', 'Defeat 250 giant spiders', 25, 250, kind('spider')], ['bear', 'Bear With Me', 'Defeat 250 forest bears', 50, 250, kind('bear')],
+    ['bat', 'Lights Out', 'Defeat 250 cave bats', 20, 250, kind('bat')], ['gob', 'Unwelcome Guest', 'Defeat 250 goblins', 25, 250, (s) => kind('gob')(s) + kind('spear')(s)], ['troll', 'Troll Toll', 'Defeat 250 cave trolls', 50, 250, kind('troll')], ['golem', 'Between a Rock', 'Defeat 250 rock golems', 75, 250, kind('golem')],
     ['stag', 'A Rare Sight', 'Defeat a great stag', 25, 1, kind('stag')], ['under', 'Punching Up', 'Defeat a monster 5 levels above you', 25, 5, st('above')], ['bow100', 'Straight Shooter', 'Defeat 100 monsters with a bow', 10, 100, st('arch')], ['bow1000', 'Eagle Eye', 'Defeat 1,000 monsters with a bow', 50, 1000, st('arch')], ['mag100', 'Apprentice', 'Defeat 100 monsters with magic', 10, 100, st('sorc')], ['mag1000', 'Archmage', 'Defeat 1,000 monsters with magic', 50, 1000, st('sorc')], ['close', 'Too Close', 'Win a fight with under 10% health left', 10, 1, st('close')], ['down', 'It Happens', 'Be defeated for the first time', 5, 1, st('falls')]
   ]);
   add(1, [
-    ['c5', 'Getting Started', 'Reach combat level 5', 5, 5, (s) => combatLevel(s)], ['c10', 'Adventurer', 'Reach combat level 10', 10, 10, (s) => combatLevel(s)], ['c15', 'Veteran', 'Reach combat level 15', 25, 15, (s) => combatLevel(s)], ['c20', 'Hardened', 'Reach combat level 20', 50, 20, (s) => combatLevel(s)], ['c25', 'Ready for the Hills', 'Reach combat level 25', 100, 25, (s) => combatLevel(s)],
+    ['c5', 'Getting Started', 'Reach combat level 5', 5, 5, (s) => combatLevel(s)], ['c10', 'Adventurer', 'Reach combat level 10', 10, 10, (s) => combatLevel(s)], ['c15', 'Veteran', 'Reach combat level 15', 25, 15, (s) => combatLevel(s)], ['c20', 'Hardened', 'Reach combat level 20', 50, 20, (s) => combatLevel(s)], ['c25', 'Ready for the Hills', 'Reach combat level 25', 100, 25, (s) => combatLevel(s)], ['c35', 'Deep Roots', 'Reach combat level 35', 100, 35, (s) => combatLevel(s)], ['c50', 'Halfway There', 'Reach combat level 50', 150, 50, (s) => combatLevel(s)],
     ['mine10', 'Rock Breaker', 'Reach Mining 10', 10, 10, sk('mine')], ['mine25', 'Master Miner', 'Reach Mining 25', 50, 25, sk('mine')], ['wood10', 'Woodcutter', 'Reach Woodcutting 10', 10, 10, sk('wood')], ['wood25', 'Master Woodcutter', 'Reach Woodcutting 25', 50, 25, sk('wood')], ['smith10', 'Smith', 'Reach Smithing 10', 10, 10, sk('smith')], ['smith25', 'Master Smith', 'Reach Smithing 25', 50, 25, sk('smith')],
-    ['cook10', 'Cook', 'Reach Cooking 10', 10, 10, sk('cook')], ['cook25', 'Master Cook', 'Reach Cooking 25', 50, 25, sk('cook')], ['craft10', 'Handy', 'Reach Crafting 10', 10, 10, sk('craft')], ['craft25', 'Master Crafter', 'Reach Crafting 25', 50, 25, sk('craft')], ['all10', 'Jack of All Trades', 'Reach level 10 in all 11 skills', 50, 11, (s) => Object.values(s.sk).filter((q) => q[0] >= 10).length], ['tal1', 'Quick Learner', 'Spend a talent point', 5, 1, (s) => Object.values(s.tal).reduce((a, b) => a + b, 0)], ['tal20', 'Well Trained', 'Spend 20 talent points', 25, 20, (s) => Object.values(s.tal).reduce((a, b) => a + b, 0)]
+    ['cook10', 'Cook', 'Reach Cooking 10', 10, 10, sk('cook')], ['cook25', 'Master Cook', 'Reach Cooking 25', 50, 25, sk('cook')], ['craft10', 'Handy', 'Reach Crafting 10', 10, 10, sk('craft')], ['craft25', 'Master Crafter', 'Reach Crafting 25', 50, 25, sk('craft')], ['all10', 'Jack of All Trades', 'Reach level 10 in all 11 skills', 50, 11, (s) => SCORED.filter(([k]) => s.sk[k][0] >= 10).length], ['tal1', 'Quick Learner', 'Spend a talent point', 5, 1, (s) => Object.values(s.tal).reduce((a, b) => a + b, 0)], ['tal20', 'Well Trained', 'Spend 20 talent points', 25, 20, (s) => Object.values(s.tal).reduce((a, b) => a + b, 0)]
   ]);
   add(2, [
     ['log100', 'Timber!', 'Chop 100 oak logs', 5, 100, st('log0')], ['log2500', 'Lumberjack', 'Chop 2,500 oak logs', 25, 2500, st('log0')], ['log10000', 'Where Did the Forest Go?', 'Chop 10,000 oak logs', 100, 10000, st('log0')],
     ['ore100', 'Dig In', 'Mine 100 copper ore', 5, 100, st('ore0')], ['ore2500', 'Deep Pockets', 'Mine 2,500 copper ore', 25, 2500, st('ore0')], ['ore10000', 'Bottomless', 'Mine 10,000 copper ore', 100, 10000, st('ore0')],
+    ['log1k', 'Pine Fresh', 'Chop 1,000 pine logs', 25, 1000, st('log1')], ['ore1k', 'Iron Will', 'Mine 1,000 iron ore', 25, 1000, st('ore1')],
     ['g1000', 'Pocket Money', 'Earn 1,000 gold', 5, 1000, st('gold')], ['g25000', 'Well Off', 'Earn 25,000 gold', 25, 25000, st('gold')], ['g100000', 'Filthy Rich', 'Earn 100,000 gold', 100, 100000, st('gold')], ['rare', 'Lucky Find', 'Find a piece of gear on a monster', 25, 1, st('rare')]
   ]);
   const made = (m) => (s) => s.stat.made.filter((x) => x.endsWith(':' + m) && WEAR_SET.includes(x.split(':')[0])).length, low = (n) => (s) => Object.values(s.b).filter((l) => l >= n).length;
   add(3, [
     ['bar1', 'Fire It Up', 'Smelt your first bar', 5, 1, st('bars')], ['bar250', 'Bar None', 'Smelt 250 bars', 25, 250, st('bars')], ['bar2500', 'Furnace Heart', 'Smelt 2,500 bars', 100, 2500, st('bars')],
-    ['make1', 'Handmade', 'Make a piece of gear', 5, 1, (s) => s.stat.made.length], ['set0', 'Copper Clad', 'Make all 7 pieces of copper armor and weapons', 25, 7, made(0)], ['set1', 'Hard as Nails', 'Make all 7 pieces of Hardened Copper armor and weapons', 100, 7, made(1)],
+    ['make1', 'Handmade', 'Make a piece of gear', 5, 1, (s) => s.stat.made.length], ['set0', 'Copper Clad', 'Make all 7 pieces of copper armor and weapons', 25, 7, made(0)], ['set2', 'Iron Clad', 'Make all 7 pieces of iron armor and weapons', 100, 7, made(2)], ['set3', 'Seeing Red', 'Make all 7 pieces of Redsteel armor and weapons', 150, 7, made(3)], ['set1', 'Hard as Nails', 'Make all 7 pieces of Hardened Copper armor and weapons', 100, 7, made(1)],
     ['food1', 'First Supper', 'Cook a piece of food', 5, 1, st('cooked')], ['food500', 'Well Fed', 'Cook 500 pieces of food', 25, 500, st('cooked')], ['food5000', 'Feast for an Army', 'Cook 5,000 pieces of food', 100, 5000, st('cooked')], ['burnt', 'Extra Crispy', 'Burn 10 pieces of food', 5, 10, st('burnt')],
     ['ammo1', 'Well Supplied', 'Make 100 arrows or spells', 5, 100, st('ammo')], ['ammo10000', 'Arms Dealer', 'Make 10,000 arrows or spells', 50, 10000, st('ammo')],
     ['town2', 'Home Improvement', 'Upgrade the Town Hall to level 2', 10, 2, (s) => s.b.town], ['all2', 'A Proper Village', 'Get all 6 buildings to level 2', 25, 6, low(2)]
   ]);
-  const boss = (s) => ['tusker', 'greyfang', 'web', 'last', 'guardian'].filter((q) => s.q.done.includes(q)).length, qs = (s) => s.q.done.length;
+  const boss = (s) => ['tusker', 'greyfang', 'web', 'last', 'guardian'].filter((q) => s.q.done.includes(q)).length, qs = (s) => s.q.done.filter((q) => !(quest(q) || {}).z).length, hq = (s) => s.q.done.filter((q) => (quest(q) || {}).z === 1).length, hb = (s) => ['dusk', 'tools', 'peace', 'bridge', 'kept'].filter((q) => s.q.done.includes(q)).length;
   add(4, [
     ['enter', 'Into the Woods', 'Enter Greenwood', 5, 1, st('trips')], ['chest1', 'Finders Keepers', 'Open a chest', 5, 1, st('chests')], ['chest100', 'Treasure Hunter', 'Open 100 chests', 50, 100, st('chests')], ['chestgold', 'Struck Gold', 'Find and open a gold chest', 100, 1, st('goldChests')],
     ['gate', 'End of the Road', 'Find the sealed gate at the far edge', 25, 7050, st('far')],
     ['q1', 'Helping Hand', 'Finish a quest', 5, 1, qs], ['q10', 'Dependable', 'Finish 10 quests', 25, 10, qs], ['q25', 'Hero of Greenwood', 'Finish all 25 Greenwood quests', 100, 25, qs],
     ['dun1', 'Oath Kept', 'Finish the Gatehall', 50, 1, dun('clears')], ['dun10', 'Regular Visitor', 'Finish the Gatehall 10 times', 50, 10, dun('clears')], ['dun50', 'King of the Gatehall', 'Finish the Gatehall 50 times', 100, 50, dun('clears')], ['gold1', 'Something Shiny', 'Get a Gold Plated drop', 25, 1, golds], ['gold9', 'Solid Gold', 'Get all 9 Gold Plated pieces', 100, 9, golds],
-    ['seal', 'Sealed With Copper', 'Collect all 4 seal pieces', 50, 4, (s) => s.q.seal], ['boss1', 'Bigger They Are', 'Beat your first boss', 10, 1, boss], ['boss5', 'Harder They Fall', 'Beat all 5 Greenwood bosses', 100, 5, boss]
+    ['seal', 'Sealed With Copper', 'Collect all 4 seal pieces', 50, 4, (s) => s.q.seal], ['boss1', 'Bigger They Are', 'Beat your first boss', 10, 1, boss], ['boss5', 'Harder They Fall', 'Beat all 5 Greenwood bosses', 100, 5, boss],
+    ['oath1', 'I Swear', 'Swear the oath in Iron Hills', 10, 1, hq], ['hills5', 'Boss of the Mine', 'Beat all 5 Iron Hills bosses', 150, 5, hb], ['hills20', 'Friend of the Hills', 'Finish all 20 Iron Hills quests', 150, 20, hq], ['kept', 'Oathkeeper', 'Bring the crew home', 150, 1, (s) => +s.q.done.includes('kept')]
   ]);
   return L;
 })();
 
 const TIPS = {
+  iron: ['Goblins fight in small gangs. Attack one and the others join in.', 'Spearmen throw from a distance. Take them out first.', 'A full Gold Plated set takes 40% off every hit in Iron Hills.', 'Pine only grows on the Pine Slopes. Bring some home before you go deeper.', 'Two iron ore and one pine log make an iron bar.', 'One iron bar and one copper bar make Redsteel.', 'Bats are quick but weak. Trolls are slow, but do not stand there and count.', 'Rock veins hold more iron the deeper you go.', 'Bat wings and cave mushrooms heal more than anything from Greenwood.', 'Monsters more than 4 levels above you swarm and chase you down.'],
   dun: ['Each boss has three Gold Plated pieces of its own. The last one can drop all nine.', 'Archers and mages stand back and shoot. Take them out early.', 'If you leave or lose, the next run starts from the beginning.', 'The Lost Mage calls for help. Clear his skeletons before they pile up.', 'You keep every drop, even if you lose later in the run.'],
   game: ['Every bar needs 2 ore and 1 log, so chop as much as you mine.', 'The further you walk from your base, the tougher the monsters get.', 'A red level means that monster attacks on sight. Green ones leave you alone.', 'Mixed metals are stronger than the ones they are made from.'],
   zone: ['Tap a tree, rock or monster and your hero walks over and starts.', 'Losing a fight? Run. Monsters give up if you get far enough away.', 'You heal very slowly, even at home. Bring food and potions.', 'Tap food or potions in the corner to heal. Potions heal more, so save them for trouble.', 'Get 3 combat levels above a monster and it leaves you alone.', 'Monsters far above your level notice you from further away.', 'Tap Skills to pick which skill your fights level up.', 'Better armor needs more Guard. Better swords need more Precision.', 'Bows and staffs hit from far away, but leave no hand for a shield.', 'About half your arrows come back after a fight. Spells are used up.', 'Tap a loot pile to see what is in it. Most piles are gone after two minutes.', 'You can switch between sword, bow and staff whenever you like.', 'Rocks and trees hold more the deeper you go.', 'When your bag is full, gathering stops. Tap Base to go home.', 'Bones turn copper bars into Hardened Copper.'],
-  base: ['Nothing goes in the Bank by itself. Tap Deposit all resources.', 'Smelting and smithing can run at the same time.', 'Night Shift keeps your buildings working while the game is closed.', 'Collect each bar as soon as it is done, or let them pile up.', 'Sell pelts and fangs at the Shop for gold.', 'The higher your Cooking, the less food you burn.', 'One log cooks five pieces of food.', 'One bar makes 100 arrow tips, and one log makes 100 shafts.', 'The Workshop can make arrows and spells at the same time.', 'You get one talent point every combat level.']
+  base: ['Nothing goes in the Bank by itself. Tap Deposit all resources.', 'Smelting and smithing can run at the same time.', 'With Guild Membership, your buildings keep working while the game is closed.', 'Any monster can drop a glass vial. They are rare, so hold on to them.', 'Collect each bar as soon as it is done, or let them pile up.', 'Sell pelts and fangs at the Shop for gold.', 'The higher your Cooking, the less food you burn.', 'One log cooks five pieces of food.', 'One bar makes 100 arrow tips, and one log makes 100 shafts.', 'The Workshop can make arrows and spells at the same time.', 'You get one talent point every combat level.']
 };

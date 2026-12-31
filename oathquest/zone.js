@@ -3,24 +3,28 @@
 const VW = 844, VH = 390, LAND = [7596, 2016, 36, 7517, 128, 1908, 1003], UNDER = [DUN.w, DUN.h, 46, DUN.w - 46, 148, 522, DUN.mid]; // width, height, how far you can walk each way, and where you start
 let [WW, WH, MINX, MAXX, MINY, MAXY, STARTY] = LAND;
 const IMG = {};
-const PONDS = [[1330, 960, 136, 62], [3110, 500, 134, 58], [4300, 1240, 109, 52], [1660, 585, 108, 50], [3440, 950, 125, 56], [860, 525, 92, 44], [2560, 1200, 102, 47]].map(([a, b, c, d]) => [a * BX, b * BY, c * 1.33, d * 1.33]);
-const REGIONS = [[0, 'Entrance'], [1600, 'Middle'], [2750, 'Deep'], [3900, 'Far edge']].map(([a, n]) => [a * BX, n]);
-const GATE = [4850 * BX, 720 * BY];
+let PONDS = [[1330, 960, 136, 62], [3110, 500, 134, 58], [4300, 1240, 109, 52], [1660, 585, 108, 50], [3440, 950, 125, 56], [860, 525, 92, 44], [2560, 1200, 102, 47]].map(([a, b, c, d]) => [a * BX, b * BY, c * 1.33, d * 1.33]);
+let REGIONS = [[0, 'Entrance'], [1600, 'Middle'], [2750, 'Deep'], [3900, 'Far edge']].map(([a, n]) => [a * BX, n]);
+let GATE = [4850 * BX, 720 * BY], WAYS = TRAILS; // these change with the land you are in
 // groups of rocks (ore) or oaks (oak) at the ends of the side trails
 const GROUPS = [['ore', 1130, 300], ['oak', 330, 1240], ['oak', 2420, 270], ['ore', 2480, 1330], ['ore', 4090, 250], ['oak', 4740, 1290], ['ore', 4500, 270], ['oak', 1050, 1290], ['ore', 3480, 1340], ['oak', 2900, 1330]].map(([t, a, b]) => [t, a * BX, b * BY]);
 function rng(seed) { let a = seed; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
 function pathDist(x, y) {
   let d = 1e9;
-  for (const P of TRAILS) for (let i = 1; i < P.length; i++) { const [ax, ay] = P[i - 1], [bx, by] = P[i], dx = bx - ax, dy = (by - ay) * 1.7, px = x - ax, py = (y - ay) * 1.7, t = clamp((px * dx + py * dy) / (dx * dx + dy * dy), 0, 1); d = Math.min(d, Math.hypot(px - t * dx, py - t * dy)); }
+  for (const P of WAYS) for (let i = 1; i < P.length; i++) { const [ax, ay] = P[i - 1], [bx, by] = P[i], dx = bx - ax, dy = (by - ay) * 1.7, px = x - ax, py = (y - ay) * 1.7, t = clamp((px * dx + py * dy) / (dx * dx + dy * dy), 0, 1); d = Math.min(d, Math.hypot(px - t * dx, py - t * dy)); }
   return d;
 }
 const inPond = (x, y, m = 0) => !Z.dun && PONDS.some(([a, b, c, d]) => Math.hypot((x - a) / (c + m), (y - b) / (d + m)) < 1);
 
 const Z = {
   on: false, cv: null, cx: null, cam: [0, 0], p: null, nodes: [], deco: [], mobs: [], fx: [], stick: [0, 0], keys: {},
-  region: '', regionT: 0, time: 0, last: 0, raf: 0, champion: true, msgT: 0,
+  zone: 0, people: null, region: '', regionT: 0, time: 0, last: 0, raf: 0, champion: true, msgT: 0,
 
-  get folk() { return this.dun ? {} : NPCS; },
+  // the people in this land who are there right now
+  get folk() { if (this.dun) return {}; if (!this.people) { this.people = {}; for (const k in NPCS) { const n = NPCS[k]; if ((n.z || 0) === this.zone && (!n.when || n.when())) this.people[k] = n; } } return this.people; },
+  sortStrips() { // sorted into strips, so walking only checks what is close by
+    this.strips = Array.from({ length: Math.ceil(WW / 100) + 1 }, () => [[], []]); this.nodes.forEach((n) => this.strips[Math.floor(n.x / 100)][0].push(n)); this.deco.forEach((d) => { if (d.r) this.strips[clamp(Math.floor(d.x / 100), 0, this.strips.length - 1)][1].push(d); });
+  },
   // the dungeon: four areas in a row, each closed off by a gate until everything in it is defeated
   room(x) { return clamp(Math.floor(x / DUN.room), 0, 3); },
   buildDun() {
@@ -53,9 +57,10 @@ const Z = {
   },
 
   build() {
+    if (this.zone) return this.buildIron();
     const r = rng(77), far = (l, x, y, d) => l.every((q) => Math.hypot(q.x - x, (q.y - y) * 1.5) > d);
     this.nodes = []; this.deco = []; this.drops = [];
-    const camp = (x, y, d) => Object.values(NPCS).some((n) => Math.hypot(n.x - x, (n.y - y) * 1.3) < d) || QUESTS.some((q) => q.need.some((n) => n.t === 'find' && q.id !== 'grove' && (Math.hypot(n.x - x, (n.y - y) * 1.3) < Math.min(d, 105) * 0.7 || (Math.abs(n.x - x) < 64 && y > n.y && y < n.y + 115))));
+    const camp = (x, y, d) => Object.values(this.folk).some((n) => Math.hypot(n.x - x, (n.y - y) * 1.3) < d) || QUESTS.some((q) => !q.z && q.need.some((n) => n.t === 'find' && q.id !== 'grove' && (Math.hypot(n.x - x, (n.y - y) * 1.3) < Math.min(d, 105) * 0.7 || (Math.abs(n.x - x) < 64 && y > n.y && y < n.y + 115))));
     const place = (type, x, y) => { const deep = x / WW, lo = 3 + Math.floor(deep * 4), n = lo + Math.floor(r() * 4); this.nodes.push({ type, x, y, kind: type === 'ore' ? 'ore' : 'log', tier: 0, left: n, full: n, back: 0, pic: type === 'ore' ? 'ore' + (1 + Math.floor(r() * 2)) : 'oak' + (1 + Math.floor(r() * 3)), r: type === 'ore' ? 25 : 12, shake: 0 }); };
     const B = NPCS.bram; place('oak', 300, STARTY - 112); place('oak', 470, STARTY + 108); place('ore', B.x + 105, B.y - 10); place('oak', 220, STARTY + 128); place('ore', B.x + 130, B.y + 120); place('oak', B.x - 190, B.y - 120);
     for (const [type, gx, gy] of GROUPS) for (let i = 0; i < 6; i++) { const x = gx + (i % 3 - 1) * 104 + r() * 24 - 12, y = gy + (i < 3 ? -36 : 38) + r() * 16 - 8; if (pathDist(x, y) > 40 && !inPond(x, y, 34)) place(type, x, y); }
@@ -79,28 +84,27 @@ const Z = {
     const spawn = (k, n, x0, x1, l0, l1) => { for (let i = 0; i < n; i++) { let x, y, t = 0; do { x = x0 + (x1 - x0) * ((i + r()) / n); y = 175 + r() * (WH - 312); } while ((inPond(x, y, 40) || camp(x, y, 210) || !far(this.mobs, x, y, 170)) && t++ < 60); this.mobs.push(this.mob(k, x, y, Math.round(l0 + (l1 - l0) * clamp((x - x0) / (x1 - x0), 0, 1)))); } };
     spawn('boar', 42, 1060, 2370, 2, 6); spawn('wolf', 48, 2470, 4080, 7, 12); spawn('spider', 48, 4180, 5780, 13, 19); spawn('bear', 34, 5920, 7140, 20, 25);
     const st = this.mob('stag', 4600 * BX, 400 * BY, 25); st.rare = true; if (Math.random() > 0.35) { st.st = 'dead'; st.t = 90; } this.mobs.push(st); for (const k in ELITES) this.addElite(k);
-    this.placeChests();
-    // sorted into strips, so walking only checks what is close by
-    this.strips = Array.from({ length: Math.ceil(WW / 100) + 1 }, () => [[], []]); this.nodes.forEach((n) => this.strips[Math.floor(n.x / 100)][0].push(n)); this.deco.forEach((d) => { if (d.r) this.strips[clamp(Math.floor(d.x / 100), 0, this.strips.length - 1)][1].push(d); });
+    this.placeChests(); this.sortStrips();
   },
   // New chests on every visit: new places, new items. The deeper it lies, the better what is inside
   placeChests() {
     this.chests = []; const need = CHESTS_PER_VISIT; let tries = 0;
     while (this.chests.length < need && tries++ < 4000) {
       const i = this.chests.length, x = 900 + (WW - 1200) * (i + Math.random()) / need, y = 180 + Math.random() * (WH - 340), clear = (l, d) => l.every((o) => Math.hypot(o.x - x, (o.y - y) * 1.4) > d);
-      if (inPond(x, y, 30) || pathDist(x, y) < 40 || !clear(this.nodes, 62) || !clear(this.deco.filter((d) => d.r), 60) || !clear(Object.values(NPCS), 160) || Math.hypot(x - GATE[0], y - GATE[1]) < 170) continue;
-      const t = rollChest(); this.chests.push({ x, y, t, items: fillChest(t, clamp(Math.round(2 + 23 * (x - 1060) / 6080), 2, 25)), open: false });
+      if (inPond(x, y, 30) || pathDist(x, y) < 40 || !clear(this.nodes, 62) || !clear(this.deco.filter((d) => d.r), 60) || !clear(Object.values(NPCS).filter((n) => (n.z || 0) === this.zone), 160) || Math.hypot(x - GATE[0], y - GATE[1]) < 170) continue;
+      const t = rollChest(); this.chests.push({ x, y, t, items: fillChest(t, this.zone ? clamp(Math.round(26 + 24 * (x - 900) / 6300), 26, 50) : clamp(Math.round(2 + 23 * (x - 1060) / 6080), 2, 25)), open: false });
     }
   },
   openChest(o) { this.stick = [0, 0]; ui.chest(o); },
   addElite(k) { // a named monster for a quest, there only while that quest needs it
-    const e = ELITES[k], q = quest(e.quest); if (!qOn(q.id) || this.mobs.some((m) => m.elite === k)) return; const i = q.need.findIndex((n) => n.k === k); if (needOk(q, i)) return;
-    const m = this.mob(e.k, e.x, e.y, e.lv); m.max = m.hp = Math.round(m.max * e.hp); Object.assign(m, { elite: k, title: e.name, size: e.size }); this.mobs.push(m);
+    const e = ELITES[k], q = quest(e.quest); if ((e.z || 0) !== this.zone || !qOn(q.id) || this.mobs.some((m) => m.elite === k)) return; const i = q.need.findIndex((n) => n.k === k); if (needOk(q, i)) return;
+    const m = this.mob(e.k, e.x, e.y, e.lv); m.max = m.hp = Math.round(m.max * e.hp); Object.assign(m, { elite: k, title: e.name, size: e.size, pow: e.pow || 1 }); this.mobs.push(m);
   },
   mob(k, x, y, lv) { const hp = Math.round((14 + lv * 7) * MOB_HP * (k === 'bear' ? 1.25 : k === 'stag' ? 1.6 : (MONSTERS[k].hp || 1) * (this.dun ? DUN_HP : 1))); return { k, d: MONSTERS[k], x, y, hx: x, hy: y, lv, hp, max: hp, st: 'idle', t: Math.random() * 3, dir: Math.random() < 0.5 ? -1 : 1, vx: 0, vy: 0, anim: Math.random() * 4, hit: 0, stun: 0, tx: x, ty: y, cd: 0 }; },
 
-  enter(dun) {
-    this.dun = dun ? { time: 0, open: [false, false, false], done: false, show: null } : null; [WW, WH, MINX, MAXX, MINY, MAXY, STARTY] = dun ? UNDER : LAND;
+  enter(dun, zone = 0) {
+    this.zone = dun ? 0 : zone; this.people = null; const L = this.land = LANDS[this.zone]; PONDS = L.ponds; REGIONS = L.regions; GATE = L.gate; WAYS = L.ways;
+    this.dun = dun ? { time: 0, open: [false, false, false], done: false, show: null } : null; [WW, WH, MINX, MAXX, MINY, MAXY, STARTY] = dun ? UNDER : L.size;
     if (dun) { this.buildDun(); S.dun.runs++; } else { this.build(); S.stat.trips++; } S.place = 'zone'; S.hp = clamp(S.hp, 1, maxHp());
     this.p = { x: 90, y: STARTY, dir: 's', face: 1, anim: 0, moving: false, act: null, inv: 0, hurt: 0, tonic: 0, stance: 0, thorns: 0, rally: 0, blood: 0, cds: [0, 0], potCd: 0, war: 0, regen: 0 }; if (dun) this.p.x = 70;
     this.fx = []; this.shots = []; this.stick = [0, 0]; this.keys = {}; this.region = ''; this.nearR = null; this.warnT = 0; this.champion = true; this.time = 0;
@@ -117,7 +121,7 @@ const Z = {
     for (const [l] of near) for (const n of l) if ((n.left > 0 || n.kind === 'ore') && Math.abs(n.x - x) < 44 && Math.hypot(n.x - x, (n.y - y) * 1.7) < n.r + me) return true;
     for (const [, l] of near) for (const d of l) if (Math.abs(d.x - x) < 60 && Math.hypot(d.x - x, (d.y - y) * 1.7) < d.r + me) return true;
     if (this.dun) { const k = Math.round(x / DUN.room); return k > 0 && k < 4 && Math.abs(x - k * DUN.room) < 24 + me && !(this.dun.open[k - 1] && y > DUN.door[0] + me * 0.5 && y < DUN.door[1] - me * 0.3); }
-    for (const k in NPCS) if (Math.hypot(NPCS[k].x - x, (NPCS[k].y - y) * 1.7) < 12 + me) return true;
+    for (const k in this.folk) if (Math.hypot(NPCS[k].x - x, (NPCS[k].y - y) * 1.7) < 12 + me) return true;
     if (Math.abs(x - GATE[0]) < 54 + me && y > GATE[1] - 40 && y < GATE[1] + 26) return true;
     return false;
   },
@@ -159,13 +163,13 @@ const Z = {
     if (m) { if (p.act && p.act.m === m) return; if (!S.eq.Weapon) return this.say('Equip a weapon first', '#ffb090'); return this.goTo('mob', m); }
     const pile = best(this.drops.filter((q) => !q.got && Math.abs(x - q.x) < 30 && y > q.y - 42 && y < q.y + 18)); if (pile) return this.goTo('pile', pile);
     const k = Object.keys(this.folk).find((q) => Math.abs(x - NPCS[q].x) < 26 && y > NPCS[q].y - 76 && y < NPCS[q].y + 12); if (k) return this.goTo('npc', NPCS[k], k);
-    if (!this.dun && Math.abs(x - GATE[0]) < 60 && y > GATE[1] - 110 && y < GATE[1] + 26) return dunOpen() ? this.goTo('gate', { x: GATE[0], y: GATE[1] + 30 }) : this.say('Sealed. Find all 4 pieces', '#a5f0e4', x, y - 10);
+    if (!this.dun && Math.abs(x - GATE[0]) < 60 && y > GATE[1] - 110 && y < GATE[1] + 26) return this.zone ? this.say(qDone('kept') ? 'What waits below is coming soon' : 'Sealed for a very long time', '#a5f0e4', x, y - 10) : dunOpen() ? this.goTo('gate', { x: GATE[0], y: GATE[1] + 30 }) : this.say('Sealed. Find all 4 pieces', '#a5f0e4', x, y - 10);
     if (this.dun && Math.abs(x - this.exit.x) < 44 && y > this.exit.y - 108 && y < this.exit.y + 14) return this.dun.done ? this.goTo('exit', this.exit) : this.say('Locked until the last boss falls', '#ffb090', this.exit.x - 60, this.exit.y - 112);
-    const box = (o, pic) => { const b = PROPS[pic]; return Math.abs(x - o.x) < Math.max(24, b[2] * 0.42) && y > o.y - b[5] + 4 && y < o.y + 14; };
-    const n = best(this.nodes.filter((q) => box(q, q.left > 0 ? q.pic : q.kind === 'ore' ? 'dead1' : 'stump')));
+    const box = (o, pic) => { const b = this.pic(pic)[0]; return Math.abs(x - o.x) < Math.max(24, b[2] * 0.42) && y > o.y - b[5] + 4 && y < o.y + 14; };
+    const n = best(this.nodes.filter((q) => box(q, q.left > 0 ? q.pic : this.empty(q))));
     if (n) { if (p.act && p.act.n === n) return; if (n.left < 1) return this.say(n.kind === 'ore' ? 'Empty. It fills up again soon' : 'Cut down. It grows back soon', '#ffe8a0', n.x, n.y - 40); const w = gatherWhy(n.kind, n.tier); if (w) return this.say(w, '#ffb090'); return this.goTo('node', n); }
     const h = this.chests.find((q) => !q.done && Math.abs(x - q.x) < 30 && y > q.y - 48 && y < q.y + 14); if (h) return this.goTo('chest', h);
-    const d = best(this.deco.filter((q) => /oak|dark/.test(q.pic) && box(q, q.pic))); if (d) this.say('Too thick to chop', '#d8d0c0', x, y - 10);
+    const d = best(this.deco.filter((q) => /oak|dark|pine/.test(q.pic) && box(q, q.pic))); if (d) this.say('Too thick to chop', '#d8d0c0', x, y - 10);
   },
   reached(g, x = this.p.x, y = this.p.y, closer = 0) {
     const o = g.o; if (g.k === 'mob') { const R = style().range, d = Math.hypot(o.x - x, (o.y - y) * 1.3) - o.d.r + closer; return d < 46 || (d < R && this.clear(x, y, o.x, o.y, 3)); }
@@ -237,7 +241,8 @@ const Z = {
   kill(m) {
     const p = this.p, x = (4 + m.lv * 0.9) * (m.d.xp || 1) * (this.dun ? DUN_PAY : 1), lucky = 1 + 0.2 * rank(26); m.st = 'dead'; m.t = m.elite || this.dun ? 1e9 : m.rare ? 240 : 30; S.stat.kills++; S.stat.k[m.k] = (S.stat.k[m.k] || 0) + 1; if (twoHands()) S.stat[dmgSkill()]++; S.stat.above = Math.max(S.stat.above, m.lv - combatLevel(S)); if (S.hp > 0 && S.hp < maxHp() * 0.1) S.stat.close++; p.blood = 5; if (rank(16)) S.hp = Math.min(maxHp(), S.hp + maxHp() * 0.02 * rank(16));
     gainXp(S.train, x); gainXp('vit', x * VIT_SHARE); this.say('+' + Math.round(x) + ' ' + skillName(S.train) + ' XP', '#a5f0e4', m.x, m.y - 40);
-    const g = Math.round(m.lv * (1 + Math.random()) * lucky * (m.rare ? 6 : m.d.boss !== undefined ? 5 : 1) * (this.dun ? DUN_PAY : 1)) + 1; const got = { gold: g }; m.d.loot.forEach(([id, c]) => { if (Math.random() < c * lucky) got[id] = (got[id] || 0) + 1; }); if (S.tut && !got.raw0) got.raw0 = 1;
+    const g = Math.round(m.lv * (1 + Math.random()) * lucky * (m.rare ? 6 : m.d.boss !== undefined ? 5 : 1) * (this.dun ? DUN_PAY : 1) * (brewed('fortune') ? BREW_GOLD : 1)) + 1; const got = { gold: g }; m.d.loot.forEach(([id, c]) => { if (Math.random() < c * lucky) got[id] = (got[id] || 0) + 1; }); if (S.tut && !got.raw0) got.raw0 = 1;
+    if (Math.random() < VIAL_RATE) { got.vial = 1; ui.toast('A glass vial!'); }
     this.lay(Object.keys(got).map((id) => [id, got[id]]), m.x, m.y);
     if (m.back) { const lost = addTo('bag', m.back[0], m.back[1]); if (m.back[1] > lost) this.say(m.back[1] - lost + ' arrow' + (m.back[1] - lost > 1 ? 's' : '') + ' back', '#d8e8f8', m.x, m.y - 56); m.back = null; }
     questEvent('kill', m.k); if (m.elite) { questEvent('elite', m.elite); if (m.elite === 'guardian') this.say('The stag is free!', '#a5f0e4', m.x, m.y - 100, true); }
@@ -296,6 +301,7 @@ const Z = {
   step(dt) {
     const p = this.p; this.time += dt;
     ['inv', 'hurt', 'tonic', 'stance', 'thorns', 'rally', 'blood', 'potCd', 'dry'].forEach((k) => { if (p[k] > 0) p[k] -= dt; }); p.cds = p.cds.map((c) => Math.max(0, c - dt));
+    if (anyBrew()) { for (const k in S.brew) S.brew[k] = Math.max(0, S.brew[k] - dt); if (this.dun && !this.dun.done && !this.dun.helped) this.dun.helped = this.dun.brewed = true; if (brewed('renew')) { p.renew = (p.renew || 0) + dt * maxHp() * BREW_HEAL; if (p.renew >= 1) { S.hp = Math.min(maxHp(), S.hp + Math.floor(p.renew)); p.renew %= 1; } } } // brewed potions, and a run with one no longer counts for the fastest time
     if (rank(25)) { p.regen += dt * maxHp() * 0.001 * rank(25); if (p.regen >= 1) { S.hp = Math.min(maxHp(), S.hp + 1); p.regen -= 1; } }
     p.war = (p.act && p.act.k === 'fight') || this.mobs.some((m) => m.st === 'fight') ? 1.5 : Math.max(0, p.war - dt); // in a fight, and a moment after
     p.calm = this.mobs.some((m) => m.st !== 'dead' && m.st !== 'idle' && m.st !== 'home') ? 0 : (p.calm || 0) + dt; // heal slowly when nothing is chasing you
@@ -343,14 +349,14 @@ const Z = {
     } else {
     // region and camera
     const g = REGIONS.filter((q) => p.x >= q[0]).pop()[1]; if (g !== this.region) { this.region = g; this.regionT = 2.6; }
-    const ri = REGIONS.findIndex((q) => q[0] - 520 > p.x), near = REGIONS[(ri < 0 ? REGIONS.length : ri) - 1], lv = [0, 7, 13, 20][REGIONS.indexOf(near)]; // a warning a little before the monsters can see you
+    const ri = REGIONS.findIndex((q) => q[0] - 520 > p.x), near = REGIONS[(ri < 0 ? REGIONS.length : ri) - 1], lv = this.land.levels[REGIONS.indexOf(near)]; // a warning a little before the monsters can see you
     if (near !== this.nearR) { if (this.nearR && near[0] > this.nearR[0] && lv > combatLevel(S) + DEEP_LEVELS) { this.warn = lv; this.warnT = 4.5; } this.nearR = near; } if (this.warnT > 0) this.warnT -= dt; if (this.regionT > 0) this.regionT -= dt;
-    if (p.x > S.stat.far) { S.stat.far = Math.round(p.x); if (Math.floor(p.x / 100) !== Math.floor((p.x - 3) / 100)) ui.feats(); }
+    if (!this.zone && p.x > S.stat.far) { S.stat.far = Math.round(p.x); if (Math.floor(p.x / 100) !== Math.floor((p.x - 3) / 100)) ui.feats(); }
     }
     const cx = clamp(p.x - VW / 2 + p.face * 24, 0, WW - VW), cy = clamp(p.y - VH / 2 - 14, 0, WH - VH), q = 1 - Math.pow(0.002, dt); this.cam[0] += (cx - this.cam[0]) * q; this.cam[1] += (cy - this.cam[1]) * q;
     ui.hud();
   },
-  chips(n) { for (let i = 0; i < 4; i++) this.fx.push({ chip: n.kind === 'ore' ? (i % 2 ? '#c8703c' : '#9c9ca2') : (i % 2 ? '#a07444' : '#5b9a4c'), x: n.x + (this.p.x - n.x) * 0.45, y: n.y - 16, vx: Math.random() * 120 - 60, vy: -60 - Math.random() * 70, t: 0, life: 0.45 }); },
+  chips(n) { for (let i = 0; i < 4; i++) this.fx.push({ chip: n.kind === 'ore' ? (i % 2 ? (n.tier ? '#a8d0e8' : '#c8703c') : '#9c9ca2') : (i % 2 ? '#a07444' : '#5b9a4c'), x: n.x + (this.p.x - n.x) * 0.45, y: n.y - 16, vx: Math.random() * 120 - 60, vy: -60 - Math.random() * 70, t: 0, life: 0.45 }); },
 
   think(m, dt) {
     const p = this.p, d = m.d, dx = p.x - m.x, dy = p.y - m.y, dist = Math.hypot(dx, dy * 1.3); if (m.hit > 0) m.hit -= dt; if (m.cd > 0) m.cd -= dt; if (m.bite > 0) m.bite -= dt;
@@ -383,14 +389,14 @@ const Z = {
   // ----- drawing -----
   draw() {
     const c = this.cx, p = this.p, X = Math.round(this.cam[0]), Y = Math.round(this.cam[1]); c.imageSmoothingEnabled = false; c.setTransform(2, 0, 0, 2, 0, 0);
-    const land = this.dun ? 'd' : 'g'; for (let i = Math.floor(X / 844); i <= Math.min(8, Math.floor((X + VW - 1) / 844)); i++) if (IMG[land + i]) c.drawImage(IMG[land + i], i * 844 - X, -Y);
+    const land = this.dun ? 'd' : this.land.tile; for (let i = Math.floor(X / 844); i <= Math.min(8, Math.floor((X + VW - 1) / 844)); i++) if (IMG[land + i]) c.drawImage(IMG[land + i], i * 844 - X, -Y);
     const shadow = (x, y, w) => { c.fillStyle = 'rgba(10,8,24,.3)'; c.beginPath(); c.ellipse(Math.round(x - X), Math.round(y - Y), w, w * 0.36, 0, 0, 7); c.fill(); };
     const list = []; const vis = (x, y) => x > X - 90 && x < X + VW + 90 && y > Y - 40 && y < Y + VH + 130;
     for (const d of this.deco) if (vis(d.x, d.y) && !(d.pic === 'bars' && this.dun.open[Math.round(d.x / DUN.room) - 1])) list.push([d.pic.startsWith('gate') ? d.y - 12 : d.y, () => this.prop(d.pic, d.x, d.y, X, Y)]);
-    for (const n of this.nodes) if (vis(n.x, n.y)) list.push([n.y, () => { const s = n.shake > 0 ? Math.round(Math.sin(n.shake * 90) * 2) : 0; if (n.left > 0) this.prop(n.pic, n.x + s, n.y, X, Y); else this.prop(n.kind === 'ore' ? 'dead1' : 'stump', n.x, n.y, X, Y); }]);
+    for (const n of this.nodes) if (vis(n.x, n.y)) list.push([n.y, () => { const s = n.shake > 0 ? Math.round(Math.sin(n.shake * 90) * 2) : 0; if (n.left > 0) this.prop(n.pic, n.x + s, n.y, X, Y); else this.prop(this.empty(n), n.x, n.y, X, Y); }]);
     for (const m of this.mobs) if (m.st !== 'dead' && vis(m.x, m.y)) list.push([m.y, () => this.drawMob(m, X, Y, shadow)]);
     for (const k in this.folk) if (vis(NPCS[k].x, NPCS[k].y)) list.push([NPCS[k].y, () => this.drawNpc(k, X, Y, shadow)]);
-    if (!this.dun) for (const id in S.q.on) { const q = quest(id); if (q) q.need.forEach((n, i) => { // places to find, marked when you get close
+    if (!this.dun) for (const id in S.q.on) { const q = quest(id); if (q && (q.z || 0) === this.zone) q.need.forEach((n, i) => { // places to find, marked when you get close
       if (n.t !== 'find' || S.q.on[id][i] || !vis(n.x, n.y)) return; list.push([n.y, () => { if (n.pic) this.prop(n.pic, n.x, n.y, X, Y); this.label('?', n.x - X, n.y - Y - (n.pic ? 42 : 60) + Math.round(Math.sin(this.time * 4) * 2), 32, '#ffd050'); }]); }); }
     for (const q of this.chests) if (!q.done && vis(q.x, q.y)) list.push([q.y, () => { shadow(q.x, q.y - 3, 22); if (IMG.chest) c.drawImage(IMG.chest, q.t * 48, q.open ? 52 : 0, 48, 52, Math.round(q.x - X) - 24, Math.round(q.y - Y) - 48, 48, 52); }]);
     for (const d of this.drops) if (vis(d.x, d.y) && (d.t < 112 || S.tut || d.items.some((q) => q[2]) || Math.floor(d.t * 4) % 2)) list.push([d.y, () => { // the pile shows up to three of the things in it
@@ -403,7 +409,7 @@ const Z = {
     const arrow = (x, y) => { c.fillStyle = '#ffe8a0'; const u = Math.round(Math.sin(this.time * 6) * 2); c.fillRect(x - 5, y + 14 + u, 10, 3); c.fillRect(x - 3, y + 11 + u, 6, 3); c.fillRect(x - 1, y + 8 + u, 2, 3); };
     if (p.goal) arrow(Math.round(p.goal.o.x - X), Math.round(p.goal.o.y - Y));
     if (p.act && p.act.k === 'gather') { const n = p.act.n, x = Math.round(n.x - X), y = Math.round(n.y - Y); c.fillStyle = '#0f0c1a'; c.fillRect(x - 27, y + 12, 54, 9); c.fillStyle = '#e2ab45'; c.fillRect(x - 25, y + 14, Math.round(50 * Math.min(1, p.act.t / gatherTime(n.kind, n.tier))), 5); }
-    const deep = this.dun ? 0 : clamp((p.x - 2250) / 4500, 0, 1) * 0.2; if (deep > 0.01) { c.fillStyle = 'rgba(10,12,40,' + deep.toFixed(3) + ')'; c.fillRect(0, 0, VW, VH); }
+    const deep = this.dun ? 0 : clamp((p.x - 2250) / 4500, 0, 1) * this.land.dark; if (deep > 0.01) { c.fillStyle = 'rgba(10,12,40,' + deep.toFixed(3) + ')'; c.fillRect(0, 0, VW, VH); }
     c.textAlign = 'center'; c.lineJoin = 'round';
     for (const f of this.fx) {
       const x = Math.round(f.x - X), y = Math.round(f.y - Y), k = f.t / f.life;
@@ -411,17 +417,20 @@ const Z = {
       else if (f.chip) { c.fillStyle = f.chip; c.fillRect(x, y, 3, 3); }
       else { c.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1; c.font = (f.big ? 26 : 19) + 'px "Jersey 15", monospace'; c.lineWidth = 4; c.strokeStyle = '#0f0c1a'; const yy = y - Math.round(k * 22); c.strokeText(f.text, x, yy); c.fillStyle = f.color; c.fillText(f.text, x, yy); c.globalAlpha = 1; }
     }
-    if (!this.dun && Math.hypot(p.x - GATE[0], p.y - GATE[1]) < 190) this.label(dunOpen() ? 'Dungeon: tap to enter' : 'Sealed: ' + S.q.seal + ' of 4 pieces', GATE[0] - X, GATE[1] - Y - 104, 20, '#a5f0e4');
+    if (!this.dun && Math.hypot(p.x - GATE[0], p.y - GATE[1]) < 190) this.label(this.zone ? (qDone('kept') ? 'Dungeon: coming soon' : 'The sealed shaft') : dunOpen() ? 'Dungeon: tap to enter' : 'Sealed: ' + S.q.seal + ' of 4 pieces', GATE[0] - X, GATE[1] - Y - (this.zone ? 126 : 104), 20, '#a5f0e4');
     tut.draw(c, X, Y, this.time);
     if (this.dun && this.dun.done) this.label('Exit', this.exit.x - X, this.exit.y - 112 - Y + Math.round(Math.sin(this.time * 4) * 2), 24, '#ffd050');
-    if (this.regionT > 0) { c.globalAlpha = Math.min(1, this.regionT); this.label(this.dun ? this.region : 'Greenwood: ' + this.region, VW / 2, 156, 30, '#ffe8a0'); c.globalAlpha = 1; }
+    if (this.regionT > 0) { c.globalAlpha = Math.min(1, this.regionT); this.label(this.dun ? this.region : this.land.name + ': ' + this.region, VW / 2, 156, 30, '#ffe8a0'); c.globalAlpha = 1; }
     if (this.warnT > 0) { this.label('Danger ahead: level ' + this.warn + ' and up', VW / 2, 128, 28, '#ff8a6a'); this.label('They will swarm you. Come back stronger', VW / 2, 150, 20, '#ffd0b8'); }
     if (S.hp < maxHp() * 0.3) { c.strokeStyle = 'rgba(200,40,40,.45)'; c.lineWidth = 14; c.strokeRect(0, 0, VW, VH); }
   },
   label(t, x, y, size, color) { const c = this.cx; c.textAlign = 'center'; c.font = size + 'px "Jersey 15", monospace'; c.lineWidth = 5; c.strokeStyle = '#0f0c1a'; c.strokeText(t, x, y); c.fillStyle = color; c.fillText(t, x, y); },
+  // where a picture is, and in which sheet. Iron Hills looks in its own sheet first
+  pic(k) { return !this.dun && this.zone && IPROPS[k] ? [IPROPS[k], IMG.iprops] : DPROPS[k] ? [DPROPS[k], IMG.dprops] : [PROPS[k], IMG.props]; },
+  empty(n) { return n.kind !== 'ore' ? 'stump' : n.tier ? 'ideadd' : 'dead1'; }, // what is left of a rock or tree
   prop(k, x, y, X, Y) {
-    const D = DPROPS[k], b = D || PROPS[k], im = D ? IMG.dprops : IMG.props, p = this.p, c = this.cx; if (!im) return;
-    const hides = b[3] > 70 && !k.startsWith('gate') && k !== 'bars' && y > p.y && y - b[5] < p.y - 14 && Math.abs(x - p.x) < b[2] * 0.42; if (hides) c.globalAlpha = 0.45; // see the hero behind trees
+    const [b, im] = this.pic(k), p = this.p, c = this.cx; if (!im) return;
+    const hides = b[3] > 70 && !k.startsWith('gate') && k !== 'bars' && k !== 'shaft' && y > p.y && y - b[5] < p.y - 14 && Math.abs(x - p.x) < b[2] * 0.42; if (hides) c.globalAlpha = 0.45; // see the hero behind trees
     c.drawImage(im, b[0], b[1], b[2], b[3], Math.round(x - X) - b[4], Math.round(y - Y) - b[5], b[2], b[3]); c.globalAlpha = 1;
     if (k === 'gate') GATE_SOCKETS.slice(0, S.q.seal).forEach(([a, e]) => { c.fillStyle = '#5ee0d0'; c.fillRect(Math.round(x - X) - b[4] + a - 1, Math.round(y - Y) - b[5] + e - 1, 3, 3); c.fillStyle = '#e8fff8'; c.fillRect(Math.round(x - X) - b[4] + a, Math.round(y - Y) - b[5] + e, 1, 1); }); // found pieces glow in the gate
   },
@@ -434,8 +443,9 @@ const Z = {
     const c = this.cx, x = Math.round(m.x - X), y = Math.round(m.y - Y), f = !m.moving && m.st !== 'home' ? 0 : Math.floor(m.anim) % 4; shadow(m.x, m.y - 2, m.d.r * 1.5);
     c.save(); c.translate(x, y); if (m.size) c.scale(m.size, m.size); if (m.dir < 0) c.scale(-1, 1); if (m.bite > 0) c.translate(Math.round(Math.sin(m.bite / 0.3 * Math.PI) * 11), 0); if (m.hit > 0) c.filter = 'brightness(2.2)';
     const boss = m.d.boss; if (boss !== undefined) { if (IMG.boss) c.drawImage(IMG.boss, f * 150, boss * 124, 150, 124, -66, -116, 150, 124); }
+    else if (m.d.sheet) { if (IMG[m.d.sheet]) c.drawImage(IMG[m.d.sheet], f * 120, m.d.row * 104, 120, 104, -54, -97, 120, 104); }
     else if (IMG.mon) c.drawImage(IMG.mon, f * 88, m.d.row * 72, 88, 72, -44, -66, 88, 72); c.restore();
-    const top = y - (boss !== undefined ? 104 : m.d.row > 4 ? 64 : m.k === 'stag' ? 70 : m.k === 'bear' ? 60 : 50) * (m.size || 1);
+    const top = y - (m.d.tall || (boss !== undefined ? 104 : m.d.row > 4 ? 64 : m.k === 'stag' ? 70 : m.k === 'bear' ? 60 : 50)) * (m.size || 1);
     if (m.st === 'fight' || (this.p.act && this.p.act.m === m)) { const w = boss === undefined ? 38 : 92; c.fillStyle = '#0f0c1a'; c.fillRect(x - w / 2 - 2, top, w + 4, 7); c.fillStyle = m.mad ? '#ff7a3c' : '#d84a4a'; c.fillRect(x - w / 2, top + 2, Math.round(w * clamp(m.hp / m.max, 0, 1)), 3); }
     this.label((m.title ? m.title + ' ' : m.rare ? 'Rare ' : '') + 'Lv ' + m.lv, x, top - 4, 16, this.angry(m) ? '#ff8a6a' : '#a8f0a0'); if (m.stun > 0) this.label('Stunned', x, top - 18, 16, '#a8d8e8');
   },
